@@ -39,9 +39,34 @@ class AIEngine:
     def available(self) -> bool:
         return self.provider is not None
 
-    def _system_prompt_for(self, prompt: str, memory_context: str = "") -> str:
+    def _system_prompt_for(self, prompt: str, memory_context: str = "", conversation_history=None) -> str:
         base = self.settings.ai_system_prompt
         skill_context = self.skills.build_context(prompt)
+        # Mantém o conselho após a primeira resposta, inclusive quando a ideia
+        # chega na mensagem seguinte. O usuário pode encerrar explicitamente.
+        history = list(conversation_history or [])
+        if history and history[-1].get("role") == "user" and history[-1].get("content") == prompt:
+            history.pop()
+        normalized = self.skills._normalize(prompt)
+        stop = normalized in {"encerrar brainstorm", "sair do brainstorm", "parar brainstorm", "encerrar conselho"}
+        stop_phrases = {"encerrar brainstorm", "sair do brainstorm", "parar brainstorm", "encerrar conselho"}
+        previous = history[-2:] if len(history) >= 2 else history
+        last_user_stopped = any(item.get("role") == "user" and self.skills._normalize(item.get("content", "")) in stop_phrases for item in previous)
+        triggered = any(
+            item.get("role") == "user" and any(
+                marker in self.skills._normalize(item.get("content", ""))
+                for marker in ("brainstorm", "advogado do diabo", "debate multiagente", "debate multi agente", "conselho de decisao")
+            ) for item in previous
+        )
+        if last_user_stopped:
+            triggered = False
+        if not triggered and not last_user_stopped and history and history[-1].get("role") == "assistant":
+            last = self.skills._normalize(history[-1].get("content", ""))
+            triggered = all(part in last for part in ("o anjo", "o demonio", "o juiz"))
+        if stop:
+            skill_context = "\n\nEncerre o conselho de brainstorm e retome a conversa normal."
+        if triggered and not stop and "[SKILL ESPECIALIZADA: Brainstorm" not in skill_context:
+            skill_context = self.skills.build_context("brainstorm") + skill_context
         sections = [base]
         if memory_context.strip():
             sections.append("\n\n" + memory_context.strip())
@@ -60,7 +85,7 @@ class AIEngine:
         try:
             return self.provider.generate(
                 prompt,
-                system_prompt=self._system_prompt_for(prompt, memory_context),
+                system_prompt=self._system_prompt_for(prompt, memory_context, conversation_history),
                 conversation_history=conversation_history,
             )
         except Exception as exc:
@@ -82,7 +107,7 @@ class AIEngine:
         if not self.provider:
             return None
         method = getattr(self.provider, "generate_with_tools", None)
-        system_prompt = self._system_prompt_for(prompt, memory_context)
+        system_prompt = self._system_prompt_for(prompt, memory_context, conversation_history)
         if not callable(method) or runtime is None:
             return self.ask(
                 prompt,

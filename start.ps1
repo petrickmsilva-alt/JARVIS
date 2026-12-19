@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-$Project = "C:\JARVIS"
+$Project = $PSScriptRoot
 $Python = "$Project\.venv\Scripts\python.exe"
 
 if (-not (Test-Path $Python)) {

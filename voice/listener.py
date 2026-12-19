@@ -514,8 +514,8 @@ class VoiceListener:
             "parar conversa", "desativar conversa", "voltar ao modo espera",
         }
         self.logger.info(
-            "Entrada de voz reconhecida; wake=%s; conversa=%s; aguardando_aprovacao=%s; texto=%r.",
-            found_wake, conversation_mode, pending_approval, text[:120],
+            "Entrada de voz reconhecida; wake=%s; conversa=%s; aguardando_aprovacao=%s.",
+            found_wake, conversation_mode, pending_approval,
         )
 
         if found_wake and control_phrase in start_phrases:

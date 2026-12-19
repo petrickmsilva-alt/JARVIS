@@ -312,6 +312,17 @@ class Memory:
         """, (safe_limit,)).fetchall()
         return [{"role": row["role"], "content": row["content"]} for row in reversed(rows)]
 
+    def clear_session_history(self, session_id: str) -> None:
+        with self.connection:
+            self.connection.execute("DELETE FROM conversations WHERE session_id = ?", (session_id,))
+            self.connection.execute("UPDATE sessions SET title='Nova conversa', updated_at=CURRENT_TIMESTAMP WHERE id=?", (session_id,))
+
+    def clear_saved_memories(self) -> None:
+        with self.connection:
+            if self._fts_available:
+                self.connection.execute("DELETE FROM saved_memories_fts")
+            self.connection.execute("DELETE FROM saved_memories")
+
     def close(self) -> None:
         if self.connection:
             self.connection.close()

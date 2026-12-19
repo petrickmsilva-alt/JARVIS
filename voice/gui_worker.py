@@ -91,14 +91,14 @@ class VoiceWorker(QThread):
         approval = _approval_intent(text)
         pending = self.agent_runtime.pending_action
         self.logger.info(
-            "Comando de voz recebido; texto=%r; aprovação=%s; ação_pendente=%s.",
-            text[:120], approval, pending[0] if pending else None,
+            "Comando de voz recebido; aprovação=%s; ação_pendente=%s.",
+            approval, pending[0] if pending else None,
         )
         if pending:
             if approval == "confirm":
                 try:
                     result = self.agent_runtime.confirm_pending()
-                    self.logger.info("Ação autorizada executada; ferramenta=%s; resultado=%s.", pending[0], str(result)[:240])
+                    self.logger.info("Ação autorizada executada; ferramenta=%s.", pending[0])
                     answer = "Autorização confirmada. " + result
                 except Exception as exc:
                     self.logger.exception("Falha ao executar ação autorizada; ferramenta=%s.", pending[0])
@@ -202,8 +202,8 @@ class VoiceWorker(QThread):
                     if self.agent_runtime.pending_action:
                         name, arguments = self.agent_runtime.pending_action
                         self.logger.info(
-                            "Ação pendente criada pela IA; ferramenta=%s; argumentos=%s.",
-                            name, str(arguments)[:240],
+                            "Ação pendente criada pela IA; ferramenta=%s.",
+                            name,
                         )
                         self.state_changed.emit("AGUARDANDO CONFIRMAÇÃO DO DIRETOR")
                     else:

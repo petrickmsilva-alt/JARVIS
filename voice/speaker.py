@@ -16,6 +16,15 @@ from config import VOICE_RATE, VOICE_VOLUME, VOICE_ID
 logger = logging.getLogger("jarvis.voice")
 
 
+def _prosody(name: str, default: int, suffix: str) -> str:
+    try:
+        value = int(os.getenv(name, str(default)).rstrip("%Hz"))
+    except ValueError:
+        value = default
+    value = max(-50, min(50, value))
+    return f"{value:+d}{suffix}"
+
+
 class JarvisSpeaker:
     """Neural pt-BR voice with local SAPI5 fallback and cancellable playback."""
 
@@ -41,21 +50,24 @@ class JarvisSpeaker:
         self.selected_voice = self._select_voice()
         if self.selected_voice:
             self.engine.setProperty("voice", self.selected_voice.id)
-            logger.info("Voz local feminina de contingência: %s", self.selected_voice.name)
+            logger.info("Voz local de contingência: %s", self.selected_voice.name)
         else:
-            logger.warning("Nenhuma voz feminina pt-BR instalada para contingência local.")
+            logger.warning("Nenhuma voz local compatível pt-BR instalada para contingência local.")
 
     def _select_voice(self):
         if not self.voices:
             return None
 
+        requested_voice = os.getenv("EDGE_TTS_VOICE", "pt-BR-AntonioNeural").casefold()
+        wants_female = any(name in requested_voice for name in ("francisca", "sonia", "maria"))
+        expected = ("female", "feminine") if wants_female else ("male", "masculine")
         if VOICE_ID:
             for voice in self.voices:
                 if VOICE_ID.casefold() in str(voice.id).casefold():
                     gender = str(getattr(voice, "gender", "")).casefold()
-                    if gender in ("female", "feminine"):
+                    if gender in expected:
                         return voice
-                    logger.warning("VOICE_ID aponta para uma voz que não é feminina; ignorando.")
+                    logger.warning("VOICE_ID não corresponde ao gênero da voz selecionada; ignorando.")
                     break
             else:
                 logger.warning("VOICE_ID não corresponde a uma voz SAPI5 instalada.")
@@ -69,15 +81,14 @@ class JarvisSpeaker:
             if "pt-br" in info or "portuguese" in info or "portugues" in info:
                 portuguese.append(voice)
 
-        female = []
+        candidates = []
         for voice in portuguese:
             gender = str(getattr(voice, "gender", "")).casefold()
             name = (str(voice.name) + " " + str(voice.id)).casefold()
-            if gender in ("female", "feminine") or any(
-                token in name for token in ("maria", "francisca", "luciana")
-            ):
-                female.append(voice)
-        return female[0] if female else None
+            names = ("maria", "francisca", "luciana") if wants_female else ("antonio", "daniel", "ricardo")
+            if gender in expected or (gender not in ("male", "masculine", "female", "feminine") and any(token in name for token in names)):
+                candidates.append(voice)
+        return candidates[0] if candidates else None
 
     @staticmethod
     async def _collect_edge_audio(text: str, voice: str, stop_event: Event | None):
@@ -86,8 +97,8 @@ class JarvisSpeaker:
         communicate = edge_tts.Communicate(
             text,
             voice,
-            rate="-10%",
-            pitch="-15Hz",
+            rate=_prosody("EDGE_TTS_RATE", 0, "%"),
+            pitch=_prosody("EDGE_TTS_PITCH", 0, "Hz"),
             connect_timeout=8,
             receive_timeout=15,
             max_retries=1,
@@ -108,7 +119,7 @@ class JarvisSpeaker:
         return b"".join(chunks)
 
     def _generate_edge_audio(self, text: str, stop_event: Event | None) -> bytes:
-        voice = os.getenv("EDGE_TTS_VOICE", "pt-BR-FranciscaNeural").strip()
+        voice = os.getenv("EDGE_TTS_VOICE", "pt-BR-AntonioNeural").strip()
         return asyncio.run(
             asyncio.wait_for(
                 self._collect_edge_audio(text, voice, stop_event),
@@ -191,7 +202,7 @@ class JarvisSpeaker:
         self._ensure_sapi_engine()
         if not self.selected_voice and not self._injected_engine:
             logger.error(
-                "Voz neural indisponível e nenhuma voz feminina pt-BR instalada; "
+                "Voz neural indisponível e nenhuma voz local compatível pt-BR instalada; "
                 "nenhuma outra voz será usada."
             )
             return False

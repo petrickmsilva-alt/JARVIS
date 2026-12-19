@@ -391,6 +391,10 @@ class MainWindow(QMainWindow):
         self.prompt_input.setPlaceholderText("Escreva uma mensagem para o JARVIS...")
         self.prompt_input.returnPressed.connect(self._send_message)
         composer.addWidget(self.prompt_input, 1)
+        self.brainstorm_button = QPushButton("Brainstorm")
+        self.brainstorm_button.setToolTip("Iniciar um conselho de decisão com Anjo, Demônio e Juiz")
+        self.brainstorm_button.clicked.connect(self._prepare_brainstorm)
+        composer.addWidget(self.brainstorm_button)
         self.voice_button = QPushButton("🎙  Ativar voz")
         self.voice_button.setObjectName("secondaryButton")
         self.voice_button.clicked.connect(self._toggle_voice)
@@ -441,6 +445,18 @@ class MainWindow(QMainWindow):
         self.startup_checkbox = QCheckBox("Iniciar com Windows")
         self.startup_checkbox.toggled.connect(self._set_start_with_windows)
         right.addWidget(self.startup_checkbox)
+        config_button = QPushButton("Configurar IA e voz")
+        config_button.clicked.connect(self._configure_ai_voice)
+        right.addWidget(config_button)
+        diagnostic_button = QPushButton("Diagnóstico")
+        diagnostic_button.clicked.connect(self._show_diagnostics)
+        right.addWidget(diagnostic_button)
+        clear_chat_button = QPushButton("Limpar conversa atual")
+        clear_chat_button.clicked.connect(self._clear_current_history)
+        right.addWidget(clear_chat_button)
+        clear_memory_button = QPushButton("Apagar memórias salvas")
+        clear_memory_button.clicked.connect(self._clear_memories)
+        right.addWidget(clear_memory_button)
         privacy_note = QLabel("Ações sensíveis continuam exigindo confirmação explícita.")
         privacy_note.setObjectName("muted")
         privacy_note.setWordWrap(True)
@@ -622,6 +638,55 @@ class MainWindow(QMainWindow):
         else:
             for message in history:
                 self._add_message(message["role"], message["content"])
+
+    def _prepare_brainstorm(self):
+        existing = self.prompt_input.text().strip()
+        self.prompt_input.setText("Brainstorm sobre minha ideia: " + existing)
+        self.prompt_input.setFocus()
+
+    def _configure_ai_voice(self):
+        if (self.worker and self.worker.isRunning()) or (self.voice_worker and self.voice_worker.isRunning()):
+            QMessageBox.information(self, "Configuração", "Pare a voz e aguarde a resposta atual antes de configurar.")
+            return
+        from interface.views.config_dialog import ConfigDialog
+        if ConfigDialog(self).exec():
+            self.settings = Settings.from_environment()
+            self.provider_value.setText(self.settings.ai_provider.upper())
+            self._set_status("CONECTADO" if self.settings.ai_enabled else "IA OFFLINE")
+
+    def _show_diagnostics(self):
+        from importlib.util import find_spec
+        checks = [f"Provedor configurado: {self.settings.ai_provider}",
+                  "IA configurada: " + ("sim" if self.settings.ai_enabled else "não"),
+                  "Voz neural (pacote): " + ("instalado" if find_spec("edge_tts") else "ausente"),
+                  "Modelo Vosk: " + ("encontrado" if __import__("config").VOSK_MODEL_PATH.is_dir() else "não encontrado")]
+        try:
+            import sounddevice as sd
+            devices = sd.query_devices()
+            checks.append("Entradas de áudio detectadas: " + str(sum(1 for d in devices if d["max_input_channels"] > 0)))
+        except Exception:
+            checks.append("Microfone: não foi possível consultar dispositivos")
+        checks.append("Este diagnóstico não testa conexão, credenciais ou reprodução de áudio.")
+        QMessageBox.information(self, "Diagnóstico", "\n".join(checks))
+
+    def _clear_current_history(self):
+        if (self.worker and self.worker.isRunning()) or (self.voice_worker and self.voice_worker.isRunning()):
+            QMessageBox.information(self, "Privacidade", "Pare a voz e aguarde a resposta atual primeiro.")
+            return
+        if QMessageBox.question(self, "Apagar conversa", "Apagar permanentemente as mensagens desta conversa? Esta ação não apaga memórias salvas nem logs.") != QMessageBox.StandardButton.Yes:
+            return
+        self.memory.clear_session_history(self.session_id)
+        self._load_sessions()
+        self._restore_current_session()
+
+    def _clear_memories(self):
+        if (self.worker and self.worker.isRunning()) or (self.voice_worker and self.voice_worker.isRunning()):
+            QMessageBox.information(self, "Privacidade", "Pare a voz e aguarde a resposta atual primeiro.")
+            return
+        if QMessageBox.question(self, "Apagar memórias", "Apagar permanentemente todas as memórias salvas? As conversas e logs não serão apagados.") != QMessageBox.StandardButton.Yes:
+            return
+        self.memory.clear_saved_memories()
+        QMessageBox.information(self, "Privacidade", "Memórias salvas apagadas.")
 
     def _send_message(self):
         if self.worker and self.worker.isRunning():
