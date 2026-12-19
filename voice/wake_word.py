@@ -29,32 +29,17 @@ def normalize_text(text: str) -> str:
 
 
 def extract_wake_command(text: str):
-    normalized = normalize_text(text)
-
-    # Prioriza expressoes com mais palavras.
-    aliases = sorted(
-        WAKE_ALIASES,
-        key=len,
-        reverse=True
-    )
-
-    for alias in aliases:
-        pattern = r"(?<!\w)" + re.escape(alias) + r"(?!\w)"
-
-        match = re.search(pattern, normalized)
-
-        if match:
-            command = (
-                normalized[:match.start()] +
-                " " +
-                normalized[match.end():]
-            ).strip()
-
-            command = re.sub(r"\s+", " ", command)
-
-            return True, command
-
-    return False, ""
+    # Os aliases são ASCII; procure no texto original para preservar acentos,
+    # pontuação e nomes próprios no comando enviado à IA.
+    original = (text or "").strip()
+    aliases = "|".join(re.escape(alias) for alias in sorted(WAKE_ALIASES, key=len, reverse=True))
+    match = re.search(r"(?<!\w)(?:" + aliases + r")(?!\w)", original, flags=re.IGNORECASE)
+    if not match:
+        return False, ""
+    before = original[:match.start()].strip().rstrip(",;:").strip()
+    after = original[match.end():].lstrip(" \t,;:").strip()
+    command = " ".join(part for part in (before, after) if part)
+    return True, command if any(char.isalnum() for char in command) else ""
 
 
 if __name__ == "__main__":

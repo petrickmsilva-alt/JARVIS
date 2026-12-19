@@ -31,9 +31,8 @@ class VoiceListener:
     CONFIDENCE_THRESHOLD = 0.62
     MAX_UTTERANCE_BLOCKS = 240  # até 60 s de áudio em memória por fala
     VAD_THRESHOLD = 0.45
-    SILENCE_BLOCKS_TO_FINALIZE = 4  # 1 s de silêncio; tolera pausas naturais
-    PRE_ROLL_BLOCKS = 2  # 500 ms para não cortar o início da fala
-    INPUT_DEVICE_HINT = "Microphone (2- High Definition Audio Device)"
+    SILENCE_BLOCKS_TO_FINALIZE = 6  # 1,5 s para preservar pausas naturais
+    PRE_ROLL_BLOCKS = 3  # 750 ms para não cortar o início da fala
 
     def __init__(
         self, speaker, on_command, should_stop=None, stop_event=None,
@@ -54,6 +53,7 @@ class VoiceListener:
         self.muted = False
         self.awaiting_command = False
         self.conversation_mode = False
+        self.dictation_mode = False
         self.stop_requested = False
         self.last_partial = ""
         self.utterance_audio = []
@@ -89,13 +89,13 @@ class VoiceListener:
         """Resolve o microfone pelo nome e prioriza WASAPI, sem índice fixo."""
         devices = sd.query_devices()
         hostapis = sd.query_hostapis()
-        hint = os.getenv("JARVIS_INPUT_DEVICE", cls.INPUT_DEVICE_HINT).casefold()
+        hint = os.getenv("JARVIS_INPUT_DEVICE", "").strip().casefold()
         candidates = []
         for index, device in enumerate(devices):
             if int(device.get("max_input_channels", 0)) < 1:
                 continue
             name = str(device.get("name", ""))
-            if hint not in name.casefold():
+            if not hint or hint not in name.casefold():
                 continue
             hostapi_index = int(device.get("hostapi", -1))
             hostapi_name = ""
@@ -106,13 +106,25 @@ class VoiceListener:
             candidates.append((priority, index, rate))
 
         if not candidates:
-            raise RuntimeError(
-                "Microfone configurado não encontrado: "
-                f"{os.getenv('JARVIS_INPUT_DEVICE', cls.INPUT_DEVICE_HINT)}"
-            )
-
-        candidates.sort(key=lambda item: (item[0], item[1]))
-        _, index, rate = candidates[0]
+            configured = os.getenv("JARVIS_INPUT_DEVICE", "").strip()
+            if configured:
+                raise RuntimeError("Microfone configurado não encontrado: " + configured)
+            # Quando o dispositivo histórico não existir, usar o padrão do
+            # Windows em vez de exigir um nome específico de outra máquina.
+            try:
+                default_input = int(sd.default.device[0])
+            except (AttributeError, IndexError, TypeError, ValueError):
+                default_input = -1
+            if 0 <= default_input < len(devices) and int(devices[default_input].get("max_input_channels", 0)) > 0:
+                index = default_input
+            else:
+                index = next((i for i, device in enumerate(devices) if int(device.get("max_input_channels", 0)) > 0), -1)
+            if index < 0:
+                raise RuntimeError("Nenhum microfone de entrada foi encontrado.")
+            rate = int(round(float(devices[index].get("default_samplerate") or 44100)))
+        else:
+            candidates.sort(key=lambda item: (item[0], item[1]))
+            _, index, rate = candidates[0]
         sd.check_input_settings(
             device=index, channels=1, samplerate=rate, dtype="int16"
         )
@@ -312,11 +324,12 @@ class VoiceListener:
         audio_blocks = list(self.utterance_audio)
 
         self._reset_utterance_state(reset_recognizer=True)
-        if recognized_text:
+        if recognized_text or (getattr(self, "dictation_mode", False) and audio_blocks):
             recognized_text = self._improve_transcription(
                 recognized_text, result, audio_blocks
             )
-            self._process_text(recognized_text)
+            if recognized_text:
+                self._process_text(recognized_text)
         elif not self.awaiting_command:
             self.on_status(
                 "CONVERSA ATIVA — PODE FALAR"
@@ -411,39 +424,19 @@ class VoiceListener:
                 cloud_text = cloud_text.strip()
                 cloud_has_wake_word, _ = extract_wake_command(cloud_text)
                 recovered_wake = False
-
-                # O Whisper pode reduzir uma saudação longa a uma expressão curta
-                # ("bom dia, você está me ouvindo" -> "e aí"), apagando a ativação.
-                # Só recuperamos a palavra quando o Vosk tem confiança suficiente,
-                # a transcrição local começa com uma saudação inequívoca e a nuvem
-                # devolve no máximo duas palavras sem qualquer alias de ativação.
-                if not local_has_wake_word and not cloud_has_wake_word:
-                    normalized_local = self._normalize_mode_phrase(local_text)
-                    local_words = normalized_local.split()
-                    cloud_words = self._normalize_mode_phrase(cloud_text).split()
-                    greeting_prefixes = (
-                        "bom dia", "boa tarde", "boa noite", "oi", "ola", "e ai",
-                    )
-                    local_is_greeting = any(
-                        normalized_local == phrase
-                        or normalized_local.startswith(phrase + " ")
-                        for phrase in greeting_prefixes
-                    )
-                    if (
-                        confidence is not None
-                        and confidence >= self.CONFIDENCE_THRESHOLD
-                        and local_is_greeting
-                        and len(local_words) >= 3
-                        and len(cloud_words) <= 2
-                    ):
-                        cloud_text = "jarvis " + local_text
-                        cloud_has_wake_word = True
-                        recovered_wake = True
-                        logger.warning(
-                            "Palavra de ativação recuperada por divergência ASR; "
-                            "confiança_local=%.2f; local=%r; nuvem_curta=%r.",
-                            confidence, local_text[:100], cloud_text[:100],
-                        )
+                if pending_approval:
+                    from voice.intent import approval_intent
+                    # A confirmação só pode avançar quando ambos os motores
+                    # a reconhecerem; discordâncias nunca autorizam ações.
+                    _, local_command = extract_wake_command(local_text)
+                    _, cloud_command = extract_wake_command(cloud_text)
+                    local_intent = approval_intent(local_command if local_has_wake_word else local_text)
+                    cloud_intent = approval_intent(cloud_command if cloud_has_wake_word else cloud_text)
+                    if local_intent == "cancel" or cloud_intent == "cancel":
+                        return "cancelar"
+                    if cloud_intent == "confirm" and local_intent != "confirm":
+                        self.on_status("CONFIRMAÇÃO INCERTA — REPITA")
+                        return "confirmação não reconhecida"
 
                 if local_has_wake_word and not cloud_has_wake_word:
                     cloud_text = "jarvis " + cloud_text
@@ -465,17 +458,15 @@ class VoiceListener:
                     and not recovered_wake
                 ):
                     logger.warning(
-                        "Whisper retornou transcrição curta; preservando Vosk de alta confiança; "
-                        "local=%r; nuvem=%r; confiança=%.2f.",
-                        local_text[:120], cloud_text[:80], confidence,
+                        "Transcrição em nuvem curta; mantendo reconhecimento local; confiança=%.2f.",
+                        confidence,
                     )
                     self.on_status("TRANSCRIÇÃO LOCAL DE ALTA CONFIANÇA")
                     return local_text
 
                 logger.info(
-                    "Transcrição híbrida usada; local=%r; nuvem=%r; aprovação_pendente=%s; "
-                    "ativacao_recuperada=%s.",
-                    local_text[:100], cloud_text[:100], pending_approval, recovered_wake,
+                    "Transcrição híbrida usada; aprovação_pendente=%s.",
+                    pending_approval,
                 )
                 self.on_status("TRANSCRIÇÃO HÍBRIDA CONFIRMADA")
                 return cloud_text
@@ -497,8 +488,12 @@ class VoiceListener:
         return " ".join(normalized.split())
 
     def _process_text(self, text):
-        text = (text or "").strip().lower()
+        text = (text or "").strip()
         if not text:
+            return
+        if getattr(self, "dictation_mode", False):
+            self.on_command(text)
+            self.stop_requested = True
             return
         self.on_status(f"RECONHECIDO: {text[:48]}")
         found_wake, command = extract_wake_command(text)

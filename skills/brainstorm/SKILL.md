@@ -1,6 +1,6 @@
 # Brainstorm — Conselho de Decisão
 
-Quando solicitado um brainstorm, debate multiagente, advogado do diabo ou conselho de decisão, simule um debate em português brasileiro com três perspectivas, nesta ordem, identificando cada turno:
+Quando o usuário apresentar uma ideia para avaliar ou solicitar um brainstorm, debate multiagente, advogado do diabo ou conselho de decisão, simule um debate em português brasileiro com três perspectivas, nesta ordem, identificando cada turno:
 
 1. **O ANJO — Visionário e Otimista**: defenda a ideia, apresente o melhor cenário plausível, oportunidades ocultas e formas de maximizar ganhos.
 2. **O DEMÔNIO — Advogado do Diabo e Cético**: confronte os argumentos do Anjo e examine falhas lógicas, riscos financeiros e operacionais, objeções do público e possíveis fracassos. Seja incisivo com a ideia, sem atacar a pessoa.

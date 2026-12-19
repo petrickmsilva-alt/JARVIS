@@ -6,8 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QThread, Signal, QSettings, QTimer, QDateTime
 from PySide6.QtGui import QAction, QCloseEvent, QColor, QFont, QPainter, QPen, QRadialGradient, QKeySequence, QShortcut, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
+    QApplication, QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
     QSizePolicy, QStyle, QSystemTrayIcon, QVBoxLayout, QWidget
 )
 
@@ -16,6 +15,7 @@ from core.memory import Memory, parse_remember_request
 from core.services.settings import Settings
 from core.services.windows_automation import WindowsAutomation
 from voice.gui_worker import VoiceWorker
+from voice.dictation_worker import DictationWorker
 
 
 class AIWorker(QThread):
@@ -235,6 +235,7 @@ class MainWindow(QMainWindow):
         )
         self.worker: AIWorker | None = None
         self.voice_worker: VoiceWorker | None = None
+        self.dictation_worker: DictationWorker | None = None
         self._pending_text_message: str | None = None
         self._build_ui()
         self.auto_listen_checkbox.setChecked(
@@ -242,7 +243,6 @@ class MainWindow(QMainWindow):
         )
         self.startup_checkbox.setChecked(self._startup_script().is_file())
         self._create_tray()
-        self._load_sessions()
         self._restore_current_session()
         self._set_status("CONECTADO" if self.settings.ai_enabled else "IA OFFLINE")
         if self.auto_listen_checkbox.isChecked():
@@ -307,45 +307,22 @@ class MainWindow(QMainWindow):
         body.setSpacing(10)
         root.addLayout(body, 1)
 
-        sidebar = QFrame()
-        sidebar.setObjectName("panel")
-        sidebar.setFixedWidth(226)
-        side = QVBoxLayout(sidebar)
-        side.setContentsMargins(14, 18, 14, 16)
-        side.setSpacing(11)
-        side_title = QLabel("01   /   ARQUIVO DE SESSÕES")
-        side_title.setObjectName("eyebrow")
-        side.addWidget(side_title)
-        self.new_session_button = QPushButton("+  Nova conversa")
-        self.new_session_button.setObjectName("primaryButton")
-        self.new_session_button.clicked.connect(self._new_session)
-        side.addWidget(self.new_session_button)
-        sessions_title = QLabel("HISTÓRICO  /  LOCAL")
-        sessions_title.setObjectName("eyebrow")
-        side.addWidget(sessions_title)
-        self.sessions = QListWidget()
-        self.sessions.setObjectName("sessions")
-        self.sessions.setSpacing(4)
-        self.sessions.currentItemChanged.connect(self._session_selected)
-        side.addWidget(self.sessions, 1)
-        side_note = QLabel("As conversas são armazenadas localmente.")
-        side_note.setObjectName("muted")
-        side_note.setWordWrap(True)
-        side.addWidget(side_note)
-        body.addWidget(sidebar)
-
         center_panel = QFrame()
         center_panel.setObjectName("panel")
         center = QVBoxLayout(center_panel)
         center.setContentsMargins(18, 16, 18, 16)
         center.setSpacing(12)
         center_heading = QHBoxLayout()
-        heading = QLabel("02   /   NÚCLEO DE COMANDO")
+        heading = QLabel("01   /   NÚCLEO DE COMANDO")
         heading.setObjectName("sectionTitle")
         self.voice_state_label = QLabel("NÚCLEO EM ESPERA")
         self.voice_state_label.setObjectName("muted")
         center_heading.addWidget(heading)
         center_heading.addStretch(1)
+        self.new_session_button = QPushButton("+ Nova conversa")
+        self.new_session_button.setToolTip("Inicia uma conversa sem apagar o histórico salvo")
+        self.new_session_button.clicked.connect(self._new_session)
+        center_heading.addWidget(self.new_session_button)
         center_heading.addWidget(self.voice_state_label)
         center.addLayout(center_heading)
 
@@ -389,13 +366,14 @@ class MainWindow(QMainWindow):
         composer.setSpacing(9)
         self.prompt_input = QLineEdit()
         self.prompt_input.setObjectName("promptInput")
-        self.prompt_input.setPlaceholderText("Escreva uma mensagem para o JARVIS...")
+        self.prompt_input.setPlaceholderText("Escreva ou dite uma mensagem para o JARVIS...")
         self.prompt_input.returnPressed.connect(self._send_message)
         composer.addWidget(self.prompt_input, 1)
-        self.brainstorm_button = QPushButton("Brainstorm")
-        self.brainstorm_button.setToolTip("Iniciar um conselho de decisão com Anjo, Demônio e Juiz")
-        self.brainstorm_button.clicked.connect(self._prepare_brainstorm)
-        composer.addWidget(self.brainstorm_button)
+        self.dictation_button = QPushButton("🎙 Ditar")
+        self.dictation_button.setToolTip("Dite uma mensagem para revisar no campo antes de enviar")
+        self.dictation_button.setAccessibleName("Ditar mensagem")
+        self.dictation_button.clicked.connect(self._toggle_dictation)
+        composer.addWidget(self.dictation_button)
         self.voice_button = QPushButton("🎙  Ativar voz")
         self.voice_button.setObjectName("secondaryButton")
         self.voice_button.clicked.connect(self._toggle_voice)
@@ -413,7 +391,7 @@ class MainWindow(QMainWindow):
         right = QVBoxLayout(rightbar)
         right.setContentsMargins(15, 18, 15, 16)
         right.setSpacing(8)
-        right_title = QLabel("03   /   SISTEMA")
+        right_title = QLabel("02   /   SISTEMA")
         right_title.setObjectName("eyebrow")
         right.addWidget(right_title)
 
@@ -484,9 +462,6 @@ class MainWindow(QMainWindow):
             QLabel#statusPill { color: #97efff; background: #10313d; border: 1px solid #2c7183; padding: 6px 10px; font: 700 8pt "Segoe UI"; }
             QFrame#metricCard { background: #071c28; border: 1px solid #194052; border-left: 2px solid #3fb3d1; }
             QLabel#metricValue { color: #d0f4ff; font: 600 9pt "Segoe UI"; }
-            QListWidget#sessions { background: transparent; border: 0; color: #a9d1df; outline: 0; }
-            QListWidget#sessions::item { padding: 10px 8px; border-left: 2px solid transparent; }
-            QListWidget#sessions::item:selected { background: #10394a; border-left: 2px solid #68e3ff; color: #d3f9ff; }
             QScrollArea#systemScroll { background: transparent; border: 0; }
             QScrollArea#chatScroll { background: rgba(3, 16, 25, 225); border: 1px solid #174253; }
             QWidget#chatPanel { background: transparent; }
@@ -632,50 +607,15 @@ class MainWindow(QMainWindow):
         self._clear_messages()
         self._add_message("assistant", "Olá, Diretor. Sou o JARVIS. Minha conexão com a inteligência artificial está pronta. Como posso ajudar?")
 
-    def _load_sessions(self):
-        self.sessions.blockSignals(True)
-        self.sessions.clear()
-        selected = None
-        for session in self.memory.list_sessions(100):
-            item = QListWidgetItem(session["title"])
-            item.setData(Qt.ItemDataRole.UserRole, session["id"])
-            self.sessions.addItem(item)
-            if session["id"] == self.session_id:
-                selected = item
-        if selected:
-            self.sessions.setCurrentItem(selected)
-        self.sessions.blockSignals(False)
-
     def _new_session(self):
-        if (self.worker and self.worker.isRunning()) or (self.voice_worker and self.voice_worker.isRunning()):
+        if (self.worker and self.worker.isRunning()) or (self.voice_worker and self.voice_worker.isRunning()) or (self.dictation_worker and self.dictation_worker.isRunning()):
             return
         self.session_id = self.memory.create_session()
-        self._load_sessions()
         self._show_welcome()
         self._set_status("CONECTADO" if self.settings.ai_enabled else "IA OFFLINE")
 
-    def _session_selected(self, current, previous):
-        if not current or (self.worker and self.worker.isRunning()) or (self.voice_worker and self.voice_worker.isRunning()):
-            return
-        session_id = current.data(Qt.ItemDataRole.UserRole)
-        if not session_id or session_id == self.session_id:
-            return
-        self.session_id = session_id
-        self._clear_messages()
-        history = self.memory.get_history(session_id, limit=100)
-        if not history:
-            self._show_welcome()
-        else:
-            for message in history:
-                self._add_message(message["role"], message["content"])
-
-    def _prepare_brainstorm(self):
-        existing = self.prompt_input.text().strip()
-        self.prompt_input.setText("Brainstorm sobre minha ideia: " + existing)
-        self.prompt_input.setFocus()
-
     def _configure_ai_voice(self):
-        if (self.worker and self.worker.isRunning()) or (self.voice_worker and self.voice_worker.isRunning()):
+        if (self.worker and self.worker.isRunning()) or (self.voice_worker and self.voice_worker.isRunning()) or (self.dictation_worker and self.dictation_worker.isRunning()):
             QMessageBox.information(self, "Configuração", "Pare a voz e aguarde a resposta atual antes de configurar.")
             return
         from interface.views.config_dialog import ConfigDialog
@@ -689,28 +629,32 @@ class MainWindow(QMainWindow):
         checks = [f"Provedor configurado: {self.settings.ai_provider}",
                   "IA configurada: " + ("sim" if self.settings.ai_enabled else "não"),
                   "Voz neural (pacote): " + ("instalado" if find_spec("edge_tts") else "ausente"),
-                  "Modelo Vosk: " + ("encontrado" if __import__("config").VOSK_MODEL_PATH.is_dir() else "não encontrado")]
+                  "Modelo Vosk: " + ("encontrado" if __import__("config").VOSK_MODEL_PATH.is_dir() else "não encontrado"),
+                  "Detector Silero: " + ("encontrado" if __import__("config").SILERO_VAD_MODEL_PATH.is_file() else "não encontrado (Vosk como alternativa)"),
+                  "Transcrição online: " + ("configurada" if self.settings.ai_enabled and self.settings.ai_provider in ("groq", "openai") else "não configurada (local apenas)")]
         try:
             import sounddevice as sd
             devices = sd.query_devices()
             checks.append("Entradas de áudio detectadas: " + str(sum(1 for d in devices if d["max_input_channels"] > 0)))
+            from voice.listener import VoiceListener
+            device_index, rate = VoiceListener._resolve_input_device()
+            checks.append("Microfone selecionado: " + str(devices[device_index]["name"]) + f" ({rate} Hz)")
         except Exception:
             checks.append("Microfone: não foi possível consultar dispositivos")
         checks.append("Este diagnóstico não testa conexão, credenciais ou reprodução de áudio.")
         QMessageBox.information(self, "Diagnóstico", "\n".join(checks))
 
     def _clear_current_history(self):
-        if (self.worker and self.worker.isRunning()) or (self.voice_worker and self.voice_worker.isRunning()):
+        if (self.worker and self.worker.isRunning()) or (self.voice_worker and self.voice_worker.isRunning()) or (self.dictation_worker and self.dictation_worker.isRunning()):
             QMessageBox.information(self, "Privacidade", "Pare a voz e aguarde a resposta atual primeiro.")
             return
         if QMessageBox.question(self, "Apagar conversa", "Apagar permanentemente as mensagens desta conversa? Esta ação não apaga memórias salvas nem logs.") != QMessageBox.StandardButton.Yes:
             return
         self.memory.clear_session_history(self.session_id)
-        self._load_sessions()
         self._restore_current_session()
 
     def _clear_memories(self):
-        if (self.worker and self.worker.isRunning()) or (self.voice_worker and self.voice_worker.isRunning()):
+        if (self.worker and self.worker.isRunning()) or (self.voice_worker and self.voice_worker.isRunning()) or (self.dictation_worker and self.dictation_worker.isRunning()):
             QMessageBox.information(self, "Privacidade", "Pare a voz e aguarde a resposta atual primeiro.")
             return
         if QMessageBox.question(self, "Apagar memórias", "Apagar permanentemente todas as memórias salvas? As conversas e logs não serão apagados.") != QMessageBox.StandardButton.Yes:
@@ -719,6 +663,9 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, "Privacidade", "Memórias salvas apagadas.")
 
     def _send_message(self):
+        if self.dictation_worker and self.dictation_worker.isRunning():
+            self._set_status("AGUARDE O DITADO PARA REVISAR E ENVIAR")
+            return
         if self.worker and self.worker.isRunning():
             self._set_status("AGUARDE A RESPOSTA ATUAL")
             return
@@ -747,7 +694,6 @@ class MainWindow(QMainWindow):
         self.prompt_input.clear()
         self.memory.save("user", prompt, self.session_id)
         self._add_message("user", prompt)
-        self._load_sessions()
         if remember_content is not None:
             try:
                 self.memory.remember(remember_content)
@@ -756,7 +702,6 @@ class MainWindow(QMainWindow):
                 answer = f"Não consegui salvar essa informação na memória ({type(exc).__name__})."
             self.memory.save("assistant", answer, self.session_id)
             self._add_message("assistant", answer)
-            self._load_sessions()
             self._set_status("MEMÓRIA ATUALIZADA" if answer.startswith("Entendido") else "ATENÇÃO")
             return
         if list_memories_request:
@@ -771,13 +716,11 @@ class MainWindow(QMainWindow):
             )
             self.memory.save("assistant", answer, self.session_id)
             self._add_message("assistant", answer)
-            self._load_sessions()
             self._set_status("MEMÓRIA CONSULTADA")
             return
         if automation_answer is not None:
             self.memory.save("assistant", automation_answer, self.session_id)
             self._add_message("assistant", automation_answer)
-            self._load_sessions()
             self._set_status("COMANDO LOCAL EXECUTADO" if automation_answer.startswith("Abrindo") else "ATENÇÃO")
             return
         history = self.memory.get_history(self.session_id, limit=20)
@@ -798,7 +741,6 @@ class MainWindow(QMainWindow):
     def _on_response(self, answer: str):
         self.memory.save("assistant", answer, self.session_id)
         self._add_message("assistant", answer)
-        self._load_sessions()
         self._set_status("CONECTADO")
 
     def _on_failure(self, message: str):
@@ -813,7 +755,55 @@ class MainWindow(QMainWindow):
             self._set_status("CONECTADO")
         self.worker = None
 
+    def _toggle_dictation(self):
+        if self.dictation_worker and self.dictation_worker.isRunning():
+            self.dictation_button.setEnabled(False)
+            self._set_status("ENCERRANDO DITADO")
+            self.dictation_worker.stop()
+            return
+        if self.voice_worker and self.voice_worker.isRunning():
+            QMessageBox.information(self, "Microfone", "Pare a conversa por voz antes de usar o ditado.")
+            return
+        if self.worker and self.worker.isRunning():
+            self._set_status("AGUARDE A RESPOSTA ATUAL")
+            return
+        self._dictation_text_received = False
+        self.dictation_worker = DictationWorker(self)
+        self.dictation_worker.transcribed.connect(self._on_dictation_text)
+        self.dictation_worker.state_changed.connect(self._set_status)
+        self.dictation_worker.failed.connect(self._on_dictation_failure)
+        self.dictation_worker.finished.connect(self._on_dictation_finished)
+        self.dictation_button.setText("■ Cancelar ditado")
+        self.send_button.setEnabled(False)
+        self.dictation_worker.start()
+
+    def _on_dictation_text(self, text: str):
+        text = text.strip()
+        if not text:
+            return
+        # Acrescenta, não substitui o rascunho nem executa a mensagem.
+        self._dictation_text_received = True
+        existing = self.prompt_input.text()
+        self.prompt_input.setText(existing.rstrip() + (" " if existing.strip() else "") + text)
+        self.prompt_input.setFocus()
+        self._set_status("DITADO CONCLUÍDO — REVISE E ENVIE")
+
+    def _on_dictation_failure(self, message: str):
+        self._set_status("ERRO NO DITADO")
+        QMessageBox.warning(self, "Ditado", message)
+
+    def _on_dictation_finished(self):
+        self.dictation_button.setEnabled(True)
+        self.dictation_button.setText("🎙 Ditar")
+        if self._dictation_text_received:
+            self._set_status("DITADO CONCLUÍDO — REVISE E ENVIE")
+        self.send_button.setEnabled(not (self.worker and self.worker.isRunning()))
+        self.dictation_worker = None
+
     def _toggle_voice(self):
+        if self.dictation_worker and self.dictation_worker.isRunning():
+            QMessageBox.information(self, "Microfone", "Cancele ou conclua o ditado antes de ativar a conversa por voz.")
+            return
         if self.voice_worker and self.voice_worker.isRunning():
             self.voice_button.setEnabled(False)
             self._set_status("ENCERRANDO MICROFONE")
@@ -859,13 +849,11 @@ class MainWindow(QMainWindow):
     def _on_voice_interaction(self, prompt: str, answer: str):
         if prompt.casefold().strip() in {"nova conversa", "iniciar nova conversa", "nova sessão", "nova sessao"}:
             self.session_id = self.memory.create_session()
-            self._load_sessions()
             self._clear_messages()
         self.memory.save("user", prompt, self.session_id)
         self.memory.save("assistant", answer, self.session_id)
         self._add_message("user", prompt)
         self._add_message("assistant", answer)
-        self._load_sessions()
         self._set_status("RESPOSTA CONCLUÍDA")
 
     def _on_voice_failure(self, message: str):
@@ -916,6 +904,12 @@ class MainWindow(QMainWindow):
             )
             event.ignore()
             return
+        if self.dictation_worker and self.dictation_worker.isRunning():
+            self.dictation_worker.stop()
+            if not self.dictation_worker.wait(35000):
+                self._set_status("AGUARDE O ENCERRAMENTO DO DITADO")
+                event.ignore()
+                return
         if self.voice_worker and self.voice_worker.isRunning():
             self._set_status("ENCERRANDO SISTEMA DE VOZ")
             self.voice_worker.stop()

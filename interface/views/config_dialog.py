@@ -30,7 +30,7 @@ class ConfigDialog(QDialog):
         self.setWindowTitle("Configuração de IA e voz")
         self.preview_worker = None
         layout = QVBoxLayout(self)
-        note = QLabel("As chaves ficam no .env local. Voz neural e provedores online enviam dados aos respectivos serviços. A voz britânica é uma alternativa, não a voz oficial do filme.")
+        note = QLabel("As chaves ficam no .env local. Voz neural e provedores online enviam dados aos respectivos serviços. Os estilos mecânicos alteram tom e velocidade, não aplicam efeito eletrônico. A voz britânica não é a voz oficial do filme.")
         note.setWordWrap(True)
         layout.addWidget(note)
         form = QFormLayout()
@@ -44,8 +44,25 @@ class ConfigDialog(QDialog):
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.setPlaceholderText("Opcional: deixe vazio para manter a chave existente")
         form.addRow("Nova chave do provedor", self.key)
+        self.microphone = QComboBox()
+        self.microphone.addItem("Padrão do Windows", "")
+        selected_device = os.getenv("JARVIS_INPUT_DEVICE", "").strip()
+        try:
+            import sounddevice as sd
+            names = sorted({str(device["name"]) for device in sd.query_devices() if int(device.get("max_input_channels", 0)) > 0})
+            for name in names:
+                self.microphone.addItem(name, name)
+        except Exception:
+            pass
+        device_index = self.microphone.findData(selected_device)
+        if device_index < 0:
+            self.microphone.addItem(selected_device + " — indisponível", selected_device)
+            device_index = self.microphone.count() - 1
+        self.microphone.setCurrentIndex(device_index)
+        self.microphone.setToolTip("Escolha o microfone ou use a entrada padrão do Windows.")
+        form.addRow("Microfone", self.microphone)
         self.voice = QComboBox()
-        for label, value in (("Antônio — português brasileiro", "pt-BR-AntonioNeural"), ("Ryan — inglês britânico, estilo assistente", "en-GB-RyanNeural"), ("Francisca — português brasileiro", "pt-BR-FranciscaNeural"), ("Sonia — inglês britânico", "en-GB-SoniaNeural")):
+        for label, value in (("Antônio — português brasileiro", "pt-BR-AntonioNeural"), ("Ryan — inglês britânico, estilo assistente", "en-GB-RyanNeural"), ("Francisca — português brasileiro", "pt-BR-FranciscaNeural"), ("Thalita — português brasileiro", "pt-BR-ThalitaMultilingualNeural"), ("Sonia — inglês britânico", "en-GB-SoniaNeural")):
             self.voice.addItem(label, value)
         current = os.getenv("EDGE_TTS_VOICE", "pt-BR-AntonioNeural")
         idx = self.voice.findData(current)
@@ -61,6 +78,14 @@ class ConfigDialog(QDialog):
             except ValueError: widget.setValue(0)
         form.addRow("Velocidade", self.rate)
         form.addRow("Tom", self.pitch)
+        self.profile = QComboBox()
+        self.profile.addItem("Natural / personalizado", "custom")
+        self.profile.addItem("Mecânica grave (ajuste de tom e velocidade)", "mechanical_low")
+        self.profile.addItem("Mecânica aguda (ajuste de tom e velocidade)", "mechanical_high")
+        profile_index = self.profile.findData(os.getenv("EDGE_TTS_PROFILE", "custom"))
+        self.profile.setCurrentIndex(max(0, profile_index))
+        self.profile.currentIndexChanged.connect(self._apply_profile)
+        form.addRow("Estilo da voz", self.profile)
         layout.addLayout(form)
         self.preview = QPushButton("Ouvir amostra (online)")
         self.preview.clicked.connect(self._preview)
@@ -70,8 +95,15 @@ class ConfigDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
+    def _apply_profile(self):
+        profile = self.profile.currentData()
+        if profile == "mechanical_low":
+            self.rate.setValue(-12); self.pitch.setValue(-20)
+        elif profile == "mechanical_high":
+            self.rate.setValue(-8); self.pitch.setValue(16)
+
     def _voice_values(self):
-        return {"EDGE_TTS_VOICE": self.voice.currentData(), "EDGE_TTS_RATE": str(self.rate.value()), "EDGE_TTS_PITCH": str(self.pitch.value())}
+        return {"EDGE_TTS_VOICE": self.voice.currentData(), "EDGE_TTS_RATE": str(self.rate.value()), "EDGE_TTS_PITCH": str(self.pitch.value()), "EDGE_TTS_PROFILE": self.profile.currentData()}
 
     def _preview(self):
         # Preview usa as preferências escolhidas, sem persistir em disco.
@@ -97,6 +129,7 @@ class ConfigDialog(QDialog):
         if provider == "openai" and QMessageBox.question(self, "OpenAI", "A OpenAI pode gerar custos. Autoriza o uso pago?") != QMessageBox.StandardButton.Yes:
             return
         values["AI_PROVIDER"] = provider
+        values["JARVIS_INPUT_DEVICE"] = self.microphone.currentData()
         if provider == "openai": values["ALLOW_PAID_AI"] = "1"
         if self.key.text().strip():
             if provider not in ("groq", "openai"):

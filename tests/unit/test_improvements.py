@@ -26,6 +26,13 @@ class ImprovementTests(unittest.TestCase):
                    {"role": "assistant", "content": "Conselho encerrado."}]
         self.assertNotIn("O DEMÔNIO", engine._system_prompt_for("Qual é a previsão?", conversation_history=stopped))
 
+    def test_natural_idea_activates_council_without_keyword(self):
+        with patch.dict(os.environ, {"AI_PROVIDER": "off"}):
+            engine = AIEngine(Settings.from_environment())
+        for prompt in ("Minha ideia é abrir uma loja", "Tenho uma ideia para reduzir custos"):
+            self.assertIn("O DEMÔNIO", engine._system_prompt_for(prompt))
+        self.assertNotIn("O DEMÔNIO", engine._system_prompt_for("Que horas são?"))
+
     def test_memory_deletion_is_scoped(self):
         with tempfile.TemporaryDirectory() as temp:
             memory = Memory(Path(temp) / "memory.db")

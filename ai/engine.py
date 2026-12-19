@@ -65,9 +65,13 @@ class AIEngine:
             triggered = all(part in last for part in ("o anjo", "o demonio", "o juiz"))
         if stop:
             skill_context = "\n\nEncerre o conselho de brainstorm e retome a conversa normal."
-        if triggered and not stop and "[SKILL ESPECIALIZADA: Brainstorm" not in skill_context:
+        # Pedidos naturais de análise de ideias também acionam o conselho,
+        # sem depender de botão ou palavra-chave técnica.
+        idea_markers = ("minha ideia", "tenho uma ideia", "tive uma ideia", "ideia de", "ideia para", "avaliar essa ideia", "avaliar esta ideia", "analisar minha ideia", "o que acha da ideia", "o que voce acha da ideia", "vale a pena investir")
+        natural_idea = any(marker in normalized for marker in idea_markers)
+        if (triggered or natural_idea) and not stop and "[SKILL ESPECIALIZADA: Brainstorm" not in skill_context:
             skill_context = self.skills.build_context("brainstorm") + skill_context
-        sections = [base]
+        sections = [base, "\n\nO conselho de decisão faz parte do próprio JARVIS. Quando o usuário apresentar uma ideia ou pedir avaliação de uma decisão, considere oportunidades, riscos e um veredito prático. Ao identificar claramente que deseja discutir uma ideia, use Anjo, Demônio e Juiz; caso contrário, responda normalmente, sem impor o conselho. Não execute ações externas por causa de uma ideia sem autorização apropriada."]
         if memory_context.strip():
             sections.append("\n\n" + memory_context.strip())
         if skill_context:

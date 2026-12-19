@@ -44,16 +44,17 @@ class HudInterfaceTests(unittest.TestCase):
         self.assertFalse(self.window.centralWidget().background.isNull())
         self.assertFalse(self.window.voice_orb.grab().isNull())
         self.assertTrue(self.window.prompt_input.isVisible())
-        self.assertTrue(self.window.brainstorm_button.isVisible())
+        self.assertTrue(self.window.dictation_button.isVisible())
+        self.assertFalse(hasattr(self.window, "sessions"))
         self.assertTrue(self.window.voice_button.isVisible())
         self.assertTrue(self.window.send_button.isVisible())
         self.assertTrue(self.window.clock_label.text())
 
-    def test_brainstorm_button_preserves_draft(self):
-        self.window.prompt_input.setText("minha ideia")
-        self.window.brainstorm_button.click()
-        self.assertIn("minha ideia", self.window.prompt_input.text())
-        self.assertIn("Brainstorm", self.window.prompt_input.text())
+    def test_dictation_appends_to_draft_without_sending(self):
+        self.window.prompt_input.setText("Meu rascunho")
+        self.window._on_dictation_text("com pontuação e Goiás.")
+        self.assertEqual(self.window.prompt_input.text(), "Meu rascunho com pontuação e Goiás.")
+        self.assertEqual(self.window.memory.get_history(self.window.session_id), [])
 
     def test_message_body_is_plain_text(self):
         from PySide6.QtCore import Qt

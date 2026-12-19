@@ -61,6 +61,11 @@ class WakeWordTests(unittest.TestCase):
                 self.assertFalse(found)
                 self.assertEqual(command, "")
 
+    def test_wake_command_preserves_accents_and_punctuation(self):
+        found, command = extract_wake_command("Jarvis, qual é a previsão para Goiás?")
+        self.assertTrue(found)
+        self.assertEqual(command, "qual é a previsão para Goiás?")
+
     def test_phrase_without_command_is_activation_only(self):
         found, command = extract_wake_command("JARVIS")
         self.assertTrue(found)
@@ -390,11 +395,31 @@ class InterruptibleSpeechTests(unittest.TestCase):
             {"name": "Microphone (2- High Definition Audio Device)", "max_input_channels": 2, "hostapi": 1, "default_samplerate": 44100},
         ]
         hostapis = [{"name": "MME"}, {"name": "Windows WASAPI"}]
-        with patch("voice.listener.sd.query_devices", return_value=devices), \
+        with patch.dict("os.environ", {"JARVIS_INPUT_DEVICE": "Microphone (2- High Definition Audio Device)"}), \
+             patch("voice.listener.sd.query_devices", return_value=devices), \
              patch("voice.listener.sd.query_hostapis", return_value=hostapis), \
              patch("voice.listener.sd.check_input_settings") as check:
             self.assertEqual(VoiceListener._resolve_input_device(), (1, 44100))
         check.assert_called_once_with(device=1, channels=1, samplerate=44100, dtype="int16")
+    def test_default_input_is_used_without_specific_configuration(self):
+        from voice.listener import VoiceListener
+        devices = [{"name": "Mic principal", "max_input_channels": 1, "hostapi": 0, "default_samplerate": 48000}]
+        with patch.dict("os.environ", {"JARVIS_INPUT_DEVICE": ""}), \
+             patch("voice.listener.sd.query_devices", return_value=devices), \
+             patch("voice.listener.sd.query_hostapis", return_value=[{"name": "WASAPI"}]), \
+             patch("voice.listener.sd.default") as default, \
+             patch("voice.listener.sd.check_input_settings"):
+            default.device = (0, -1)
+            self.assertEqual(VoiceListener._resolve_input_device(), (0, 48000))
+
+    def test_unknown_explicit_microphone_is_not_silently_replaced(self):
+        from voice.listener import VoiceListener
+        with patch.dict("os.environ", {"JARVIS_INPUT_DEVICE": "inexistente"}), \
+             patch("voice.listener.sd.query_devices", return_value=[]), \
+             patch("voice.listener.sd.query_hostapis", return_value=[]):
+            with self.assertRaises(RuntimeError):
+                VoiceListener._resolve_input_device()
+
     def test_resampler_converts_one_44100hz_block_to_4000_16khz_samples(self):
         import math
         from array import array
@@ -462,7 +487,7 @@ class InterruptibleSpeechTests(unittest.TestCase):
         self.assertEqual(result, "jarvis fecha bloco de notas")
         listener.transcribe_audio.assert_called_once()
 
-    def test_pending_approval_forces_cloud_transcription_even_for_short_phrase(self):
+    def test_ambiguous_local_approval_is_not_authorized_by_cloud_alone(self):
         from voice.listener import VoiceListener
         listener = VoiceListener.__new__(VoiceListener)
         listener.sample_rate = 16000
@@ -474,8 +499,32 @@ class InterruptibleSpeechTests(unittest.TestCase):
             {"result": [{"conf": 0.98}]},
             [b"audio"],
         )
-        self.assertEqual(result, "eu confirmo.")
+        self.assertEqual(result, "confirmação não reconhecida")
         listener.transcribe_audio.assert_called_once()
+
+    def test_pending_approval_agrees_or_safely_cancels(self):
+        from voice.listener import VoiceListener
+        listener = VoiceListener.__new__(VoiceListener)
+        listener.sample_rate = 16000
+        listener.has_pending_approval = Mock(return_value=True)
+        listener.on_status = Mock()
+        listener.transcribe_audio = Mock(return_value="eu confirmo")
+        self.assertEqual(listener._improve_transcription("confirmo", {}, [b"audio"]), "eu confirmo")
+        self.assertEqual(listener._improve_transcription("Jarvis, confirmo", {}, [b"audio"]), "jarvis eu confirmo")
+        listener.transcribe_audio.return_value = "eu confirmo"
+        self.assertEqual(listener._improve_transcription("não autorizo", {}, [b"audio"]), "cancelar")
+
+    def test_dictation_routes_text_without_execution_or_speech(self):
+        from voice.listener import VoiceListener
+        listener = VoiceListener.__new__(VoiceListener)
+        listener.dictation_mode = True
+        listener.on_command = Mock()
+        listener._speak = Mock()
+        listener.stop_requested = False
+        listener._process_text("Olá, são três opções.")
+        listener.on_command.assert_called_once_with("Olá, são três opções.")
+        listener._speak.assert_not_called()
+        self.assertTrue(listener.stop_requested)
 
     def test_high_confidence_without_wake_word_uses_cloud_fallback(self):
         from voice.listener import VoiceListener
@@ -491,7 +540,7 @@ class InterruptibleSpeechTests(unittest.TestCase):
         self.assertEqual(result, "jarvis bom dia abra o navegador")
         listener.transcribe_audio.assert_called_once()
 
-    def test_high_confidence_local_greeting_recovers_wake_when_cloud_collapses(self):
+    def test_greeting_does_not_invent_a_wake_word(self):
         from voice.listener import VoiceListener
         listener = VoiceListener.__new__(VoiceListener)
         listener.sample_rate = 16000
@@ -502,7 +551,7 @@ class InterruptibleSpeechTests(unittest.TestCase):
             {"result": [{"conf": 0.94}, {"conf": 0.91}, {"conf": 0.93}]},
             [b"audio"],
         )
-        self.assertEqual(result, "jarvis bom dia você está me ouvindo")
+        self.assertEqual(result, "bom dia você está me ouvindo")
         listener.transcribe_audio.assert_called_once()
 
     def test_high_confidence_local_sentence_survives_collapsed_cloud_transcript(self):

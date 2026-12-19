@@ -59,7 +59,7 @@ class JarvisSpeaker:
             return None
 
         requested_voice = os.getenv("EDGE_TTS_VOICE", "pt-BR-AntonioNeural").casefold()
-        wants_female = any(name in requested_voice for name in ("francisca", "sonia", "maria"))
+        wants_female = any(name in requested_voice for name in ("francisca", "sonia", "maria", "thalita"))
         expected = ("female", "feminine") if wants_female else ("male", "masculine")
         if VOICE_ID:
             for voice in self.voices:
@@ -85,7 +85,7 @@ class JarvisSpeaker:
         for voice in portuguese:
             gender = str(getattr(voice, "gender", "")).casefold()
             name = (str(voice.name) + " " + str(voice.id)).casefold()
-            names = ("maria", "francisca", "luciana") if wants_female else ("antonio", "daniel", "ricardo")
+            names = ("maria", "francisca", "luciana", "thalita") if wants_female else ("antonio", "daniel", "ricardo")
             if gender in expected or (gender not in ("male", "masculine", "female", "feminine") and any(token in name for token in names)):
                 candidates.append(voice)
         return candidates[0] if candidates else None
