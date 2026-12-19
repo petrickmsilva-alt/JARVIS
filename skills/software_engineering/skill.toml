@@ -1,0 +1,3 @@
+name = "Engenharia de Software"
+description = "Desenvolvimento, arquitetura, auditoria, testes, segurança, APIs e implantação."
+keywords = ["codigo", "bug", "auditoria", "arquitetura", "python", "github", "deploy", "api", "programacao", "refatoracao", "teste", "ci", "pull request", "seguranca", "banco de dados"]

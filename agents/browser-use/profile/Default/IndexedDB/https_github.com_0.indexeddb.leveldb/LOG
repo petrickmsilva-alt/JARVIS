@@ -1,0 +1,6 @@
+2026/12/12-10:11:43.499 1c68 Creating DB C:\JARVIS\agents\browser-use\profile\Default\IndexedDB\https_github.com_0.indexeddb.leveldb since it was missing.
+2026/12/12-10:11:44.124 1c68 Reusing MANIFEST C:\JARVIS\agents\browser-use\profile\Default\IndexedDB\https_github.com_0.indexeddb.leveldb/MANIFEST-000001
+2026/12/13-15:01:42.877 1cdc Level-0 table #5: started
+2026/12/13-15:01:44.091 1cdc Level-0 table #5: 128021 bytes OK
+2026/12/13-15:01:44.293 1cdc Delete type=0 #3
+2026/12/13-15:01:44.294 1cdc Manual compaction at level-0 from (begin) .. (end); will stop at (end)

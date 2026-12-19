@@ -1,0 +1,3 @@
+name = "Brobond ERP"
+description = "Contexto especializado para arquitetura, operação e evolução do Brobond ERP-Commerce."
+keywords = ["brobond", "erp", "commerce", "estoque", "compras", "vendas", "financeiro", "multitenant", "multiempresa", "tenant", "prisma", "neon", "render", "pedido", "sku", "integracao"]

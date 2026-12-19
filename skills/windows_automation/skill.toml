@@ -1,0 +1,3 @@
+name = "Automação Windows"
+description = "Controle seguro do Windows, aplicativos, navegador, arquivos e diagnóstico local."
+keywords = ["windows", "computador", "abrir", "fechar", "arquivo", "navegador", "powershell", "aplicativo", "desktop", "notepad", "chrome", "teclado", "mouse"]

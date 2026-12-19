@@ -1,0 +1,28 @@
+.venv/
+.env
+__pycache__/
+*.pyc
+logs/
+# Local secrets and runtime data
+.env.*
+!.env.example
+database/*.db
+database/*.db-*
+database/*.sqlite
+database/*.sqlite3
+backups/
+models/
+# Python and test artifacts
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+# Local logs and build output
+*.log
+build/
+dist/
+*.spec
+# Virtual environments
+venv/
