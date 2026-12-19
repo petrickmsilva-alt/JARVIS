@@ -3,8 +3,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, Signal, QSettings, QTimer
-from PySide6.QtGui import QAction, QCloseEvent, QColor, QFont, QPainter, QPen, QRadialGradient
+from PySide6.QtCore import Qt, QThread, Signal, QSettings, QTimer, QDateTime
+from PySide6.QtGui import QAction, QCloseEvent, QColor, QFont, QPainter, QPen, QRadialGradient, QKeySequence, QShortcut, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
@@ -51,6 +51,21 @@ class AIWorker(QThread):
                 engine.close()
 
 
+class HolographicBackground(QWidget):
+    """Imagem decorativa; controles e indicadores reais são widgets separados."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.background = QPixmap(str(Path(__file__).resolve().parents[1] / "assets" / "holographic_background.png"))
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor("#030d16"))
+        if not self.background.isNull():
+            painter.setOpacity(0.42)
+            painter.drawPixmap(self.rect(), self.background)
+        painter.end()
+
+
 class MessageBubble(QFrame):
     def __init__(self, role: str, content: str):
         super().__init__()
@@ -61,6 +76,7 @@ class MessageBubble(QFrame):
         label = QLabel("DIRETOR" if role == "user" else "J.A.R.V.I.S")
         label.setObjectName("message_author")
         body = QLabel(content)
+        body.setTextFormat(Qt.TextFormat.PlainText)
         body.setObjectName("message_body")
         body.setWordWrap(True)
         body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -151,89 +167,56 @@ class VoiceOrb(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         side = min(self.width(), self.height())
-        center = QPointF(self.width() / 2, self.height() / 2)
-        scale = min(1.0, side / 560.0)
-        palette = {
-            "listening": QColor("#42dcff"),
-            "thinking": QColor("#a58bff"),
-            "speaking": QColor("#58f2c5"),
-            "processing": QColor("#ffc46d"),
-            "idle": QColor("#3999c7"),
-        }
-        color = palette.get(self.state, palette["idle"])
-        pulse = 1.0 + self.level * 0.10 + 0.012 * math.sin(self.phase * 1.4)
-        radius = 142 * scale * pulse
-
-        # Halo amplo e difuso.
-        glow = QRadialGradient(center, 260 * scale)
-        glow.setColorAt(0.0, QColor(color.red(), color.green(), color.blue(), 62))
-        glow.setColorAt(0.48, QColor(color.red(), color.green(), color.blue(), 24))
-        glow.setColorAt(1.0, QColor(color.red(), color.green(), color.blue(), 0))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(glow)
-        painter.drawEllipse(QRectF(center.x()-260*scale, center.y()-260*scale, 520*scale, 520*scale))
-
-        # Anéis orbitais externos.
-        for index, width in enumerate((1.4, 1.0, 0.8)):
-            orbit = radius + (27 + index * 18) * scale
-            pen = QPen(QColor(color.red(), color.green(), color.blue(), 105 - index * 22), width * scale)
-            painter.setPen(pen)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            rect = QRectF(center.x()-orbit, center.y()-orbit, orbit*2, orbit*2)
-            painter.drawArc(rect, int((self.phase * 18 + index * 67) * 16), int((225 - index * 28) * 16))
-
-        # Núcleo esférico com profundidade.
-        shell = QRadialGradient(QPointF(center.x()-42*scale, center.y()-54*scale), radius*1.45)
-        shell.setColorAt(0.0, QColor("#e9fdff"))
-        shell.setColorAt(0.12, color.lighter(190))
-        shell.setColorAt(0.38, color)
-        shell.setColorAt(0.72, color.darker(250))
-        shell.setColorAt(1.0, QColor("#020813"))
-        painter.setPen(QPen(QColor(color.red(), color.green(), color.blue(), 220), 1.8*scale))
-        painter.setBrush(shell)
-        painter.drawEllipse(QRectF(center.x()-radius, center.y()-radius, radius*2, radius*2))
-
-        # Núcleo luminoso interno.
-        core_radius = radius * (0.42 + self.level * 0.025)
-        core = QRadialGradient(QPointF(center.x()-12*scale, center.y()-16*scale), core_radius*1.8)
-        core.setColorAt(0.0, QColor("#ffffff"))
-        core.setColorAt(0.20, color.lighter(175))
-        core.setColorAt(0.62, color.darker(125))
-        core.setColorAt(1.0, QColor(color.red(), color.green(), color.blue(), 0))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(core)
-        painter.drawEllipse(QRectF(center.x()-core_radius, center.y()-core_radius, core_radius*2, core_radius*2))
-
-        # 64 pulsos espectrais ao redor da esfera.
+        cx, cy = self.width() / 2, self.height() / 2
+        center = QPointF(cx, cy)
+        unit = side / 640.0
+        color = {
+            "listening": QColor("#60e8ff"), "thinking": QColor("#72aaff"),
+            "speaking": QColor("#84f6eb"), "processing": QColor("#f1bf72"),
+            "idle": QColor("#55c9e8"),
+        }.get(self.state, QColor("#55c9e8"))
+        def ink(alpha):
+            return QColor(color.red(), color.green(), color.blue(), alpha)
+        def ring(radius):
+            r = radius * unit
+            return QRectF(cx-r, cy-r, r*2, r*2)
+        glow = QRadialGradient(center, 265 * unit)
+        glow.setColorAt(0, ink(68)); glow.setColorAt(.48, ink(22)); glow.setColorAt(1, ink(0))
+        painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(glow)
+        painter.drawEllipse(ring(265))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        for index in range(64):
-            angle = (2 * math.pi * index / 64) + self.phase * 0.10
-            wave = 0.5 + 0.5 * math.sin(index * 0.57 + self.phase * 1.7)
-            measured = self.spectrum[index % 32] if self.state == "listening" else (
-                0.24 + 0.42 * wave if self.state == "speaking" else 0.08 + 0.12 * wave
-            )
-            inner_r = radius + 13 * scale
-            outer_r = inner_r + (5 + measured * 31) * scale
-            painter.setPen(QPen(QColor(color.red(), color.green(), color.blue(), 175), max(1.0, 1.5*scale)))
-            painter.drawLine(
-                QPointF(center.x()+math.cos(angle)*inner_r, center.y()+math.sin(angle)*inner_r),
-                QPointF(center.x()+math.cos(angle)*outer_r, center.y()+math.sin(angle)*outer_r),
-            )
-
-        label = {
-            "listening": "ESCUTANDO",
-            "thinking": "PROCESSANDO",
-            "speaking": "JARVIS FALANDO",
-            "processing": "ANALISANDO",
-            "idle": "J.A.R.V.I.S",
-        }.get(self.state, "J.A.R.V.I.S")
-        painter.setPen(QPen(QColor("#c7efff"), 1))
-        painter.setFont(QFont("Segoe UI", max(9, int(11*scale)), QFont.Weight.DemiBold))
-        painter.drawText(
-            QRectF(0, center.y()+radius+54*scale, self.width(), 26*scale),
-            Qt.AlignmentFlag.AlignHCenter,
-            label,
-        )
+        # Marcas radiais externas lembram um visor de instrumento, sem valores fictícios.
+        for i in range(120):
+            a = 2 * math.pi * i / 120 + self.phase * .018
+            inner = (258 if i % 10 == 0 else 264) * unit
+            outer = (274 if i % 10 == 0 else 270) * unit
+            painter.setPen(QPen(ink(190 if i % 10 == 0 else 65), max(.7, unit)))
+            painter.drawLine(QPointF(cx+math.cos(a)*inner, cy+math.sin(a)*inner), QPointF(cx+math.cos(a)*outer, cy+math.sin(a)*outer))
+        for radius, alpha, width in ((247, 85, 1), (218, 115, 1), (164, 140, 1), (112, 160, 1)):
+            painter.setPen(QPen(ink(alpha), max(.7, width * unit)))
+            painter.drawEllipse(ring(radius))
+        for radius, speed, arcs, span, width in ((238, 14, 5, 42, 3), (201, -21, 4, 57, 2), (177, 28, 7, 28, 4), (133, -33, 3, 78, 2)):
+            painter.setPen(QPen(ink(205), max(1, width*unit), Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+            for i in range(arcs):
+                painter.drawArc(ring(radius), int((i*360/arcs+self.phase*speed)*16), span*16)
+        for i in range(64):
+            a = 2*math.pi*i/64 + self.phase*.06
+            wave = .5 + .5 * math.sin(i*.57+self.phase*1.7)
+            measured = self.spectrum[i % 32] if self.state == "listening" else (self.level + .12*wave)
+            inner = 145*unit; outer = (148 + min(1., measured)*28)*unit
+            painter.setPen(QPen(ink(185), max(1, 2*unit)))
+            painter.drawLine(QPointF(cx+math.cos(a)*inner, cy+math.sin(a)*inner), QPointF(cx+math.cos(a)*outer, cy+math.sin(a)*outer))
+        core = QRadialGradient(center, 100*unit)
+        core.setColorAt(0, ink(100)); core.setColorAt(.6, ink(28)); core.setColorAt(1, ink(4))
+        painter.setPen(QPen(ink(220), max(1, 2*unit))); painter.setBrush(core)
+        painter.drawEllipse(ring(94 + 3*self.level))
+        painter.setPen(ink(235))
+        painter.setFont(QFont("Segoe UI", max(9, int(20*unit)), QFont.Weight.Light))
+        painter.drawText(QRectF(cx-90*unit, cy-24*unit, 180*unit, 35*unit), Qt.AlignmentFlag.AlignCenter, "J.A.R.V.I.S")
+        label = {"listening": "ESCUTANDO", "thinking": "PROCESSANDO", "speaking": "FALANDO", "processing": "ANALISANDO", "idle": "EM ESPERA"}.get(self.state, "EM ESPERA")
+        painter.setFont(QFont("Segoe UI", max(7, int(9*unit)), QFont.Weight.DemiBold))
+        painter.setPen(ink(190))
+        painter.drawText(QRectF(cx-90*unit, cy+17*unit, 180*unit, 25*unit), Qt.AlignmentFlag.AlignCenter, label)
         painter.end()
 
 
@@ -275,21 +258,21 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1020, 660)
         self.resize(target_width, target_height)
 
-        central = QWidget()
+        central = HolographicBackground()
         central.setObjectName("root")
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(18, 16, 18, 16)
-        root.setSpacing(14)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
 
         header = QFrame()
         header.setObjectName("header")
         header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(20, 13, 20, 13)
+        header_layout.setContentsMargins(18, 10, 18, 10)
         header_layout.setSpacing(12)
         brand = QLabel("J.A.R.V.I.S")
         brand.setObjectName("brand")
-        subtitle = QLabel("CENTRAL DE INTELIGÊNCIA PESSOAL")
+        subtitle = QLabel("SISTEMA DE INTELIGÊNCIA  /  INTERFACE PESSOAL")
         subtitle.setObjectName("eyebrow")
         brand_group = QVBoxLayout()
         brand_group.setSpacing(1)
@@ -297,14 +280,31 @@ class MainWindow(QMainWindow):
         brand_group.addWidget(subtitle)
         header_layout.addLayout(brand_group)
         header_layout.addStretch(1)
+        self.clock_label = QLabel()
+        self.clock_label.setObjectName("clock")
+        self.clock_label.setToolTip("Data e hora local do computador")
+        self._update_clock()
+        self.clock_timer = QTimer(self)
+        self.clock_timer.timeout.connect(self._update_clock)
+        self.clock_timer.start(1000)
+        header_layout.addWidget(self.clock_label)
         self.status = QLabel("INICIALIZANDO")
         self.status.setObjectName("statusPill")
         header_layout.addWidget(QLabel("●"))
         header_layout.addWidget(self.status)
+        self.fullscreen_button = QPushButton("TELA CHEIA  ⛶")
+        self.fullscreen_button.setObjectName("headerButton")
+        self.fullscreen_button.setToolTip("Tela cheia (F11); Esc para sair")
+        self.fullscreen_button.clicked.connect(self._toggle_fullscreen)
+        header_layout.addWidget(self.fullscreen_button)
+        self.fullscreen_shortcut = QShortcut(QKeySequence("F11"), self)
+        self.fullscreen_shortcut.activated.connect(self._toggle_fullscreen)
+        self.escape_shortcut = QShortcut(QKeySequence("Esc"), self)
+        self.escape_shortcut.activated.connect(self._exit_fullscreen)
         root.addWidget(header)
 
         body = QHBoxLayout()
-        body.setSpacing(14)
+        body.setSpacing(10)
         root.addLayout(body, 1)
 
         sidebar = QFrame()
@@ -313,14 +313,14 @@ class MainWindow(QMainWindow):
         side = QVBoxLayout(sidebar)
         side.setContentsMargins(14, 18, 14, 16)
         side.setSpacing(11)
-        side_title = QLabel("WORKSPACE")
+        side_title = QLabel("01   /   ARQUIVO DE SESSÕES")
         side_title.setObjectName("eyebrow")
         side.addWidget(side_title)
         self.new_session_button = QPushButton("+  Nova conversa")
         self.new_session_button.setObjectName("primaryButton")
         self.new_session_button.clicked.connect(self._new_session)
         side.addWidget(self.new_session_button)
-        sessions_title = QLabel("HISTÓRICO DE CONVERSAS")
+        sessions_title = QLabel("HISTÓRICO  /  LOCAL")
         sessions_title.setObjectName("eyebrow")
         side.addWidget(sessions_title)
         self.sessions = QListWidget()
@@ -340,7 +340,7 @@ class MainWindow(QMainWindow):
         center.setContentsMargins(18, 16, 18, 16)
         center.setSpacing(12)
         center_heading = QHBoxLayout()
-        heading = QLabel("CENTRAL DE COMANDO")
+        heading = QLabel("02   /   NÚCLEO DE COMANDO")
         heading.setObjectName("sectionTitle")
         self.voice_state_label = QLabel("NÚCLEO EM ESPERA")
         self.voice_state_label.setObjectName("muted")
@@ -356,7 +356,8 @@ class MainWindow(QMainWindow):
         orb_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.voice_orb = VoiceOrb()
         self.voice_orb.setMinimumSize(260, 260)
-        self.voice_orb.setMaximumHeight(310)
+        self.voice_orb.setMaximumHeight(320)
+        self.voice_orb.setAccessibleName("Ativar ou parar reconhecimento de voz")
         self.voice_orb.clicked.connect(self._toggle_voice)
         orb_layout.addWidget(self.voice_orb, 0, Qt.AlignmentFlag.AlignCenter)
         center.addWidget(orb_stage, 0)
@@ -408,11 +409,11 @@ class MainWindow(QMainWindow):
 
         rightbar = QFrame()
         rightbar.setObjectName("panel")
-        rightbar.setFixedWidth(238)
+        rightbar.setMinimumWidth(215)
         right = QVBoxLayout(rightbar)
         right.setContentsMargins(15, 18, 15, 16)
-        right.setSpacing(12)
-        right_title = QLabel("SISTEMA")
+        right.setSpacing(8)
+        right_title = QLabel("03   /   SISTEMA")
         right_title.setObjectName("eyebrow")
         right.addWidget(right_title)
 
@@ -420,12 +421,13 @@ class MainWindow(QMainWindow):
             card = QFrame()
             card.setObjectName("metricCard")
             layout = QVBoxLayout(card)
-            layout.setContentsMargins(12, 10, 12, 10)
+            layout.setContentsMargins(10, 7, 10, 7)
             layout.setSpacing(4)
             name = QLabel(title.upper())
             name.setObjectName("eyebrow")
             result = QLabel(value)
             result.setObjectName("metricValue")
+            result.setWordWrap(True)
             layout.addWidget(name)
             layout.addWidget(result)
             right.addWidget(card)
@@ -461,40 +463,68 @@ class MainWindow(QMainWindow):
         privacy_note.setObjectName("muted")
         privacy_note.setWordWrap(True)
         right.addWidget(privacy_note)
-        body.addWidget(rightbar)
+        right_scroll = QScrollArea()
+        right_scroll.setObjectName("systemScroll")
+        right_scroll.setWidgetResizable(True)
+        right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        right_scroll.setFixedWidth(238)
+        right_scroll.setWidget(rightbar)
+        body.addWidget(right_scroll)
 
         self.setStyleSheet("""
-            QMainWindow, QWidget#root { background: #080e18; color: #e8f2ff; }
-            QFrame#header, QFrame#panel { background: #101a29; border: 1px solid #20334a; border-radius: 14px; }
-            QFrame#orbStage { background: #0b1422; border: 1px solid #1c3047; border-radius: 12px; }
-            QLabel#brand { color: #eaf8ff; font: 700 22pt "Segoe UI"; letter-spacing: 2px; }
-            QLabel#eyebrow { color: #6e91ad; font: 700 8pt "Segoe UI"; letter-spacing: 1.2px; }
-            QLabel#sectionTitle { color: #dceeff; font: 700 10pt "Segoe UI"; letter-spacing: 1px; }
-            QLabel#muted { color: #7891a8; font: 9pt "Segoe UI"; }
-            QLabel#statusPill { color: #70e5c1; background: #102d2d; border: 1px solid #20554e; border-radius: 9px; padding: 6px 10px; font: 700 8pt "Segoe UI"; }
-            QFrame#metricCard { background: #0c1624; border: 1px solid #1b2e43; border-radius: 10px; }
-            QLabel#metricValue { color: #a9dfff; font: 700 10pt "Segoe UI"; }
-            QListWidget#sessions { background: transparent; border: 0; color: #b9cadd; outline: 0; }
-            QListWidget#sessions::item { padding: 10px 8px; border-radius: 7px; }
-            QListWidget#sessions::item:selected { background: #17324a; color: #80dcff; }
-            QScrollArea#chatScroll { background: #0b1421; border: 1px solid #1b2e43; border-radius: 10px; }
+            QMainWindow { background: #030d16; color: #d8f4ff; }
+            QFrame#header, QFrame#panel { background: rgba(4, 19, 29, 220); border: 1px solid #17445a; border-radius: 2px; }
+            QFrame#header { border-top: 2px solid #50c8e5; }
+            QFrame#orbStage { background: rgba(2, 17, 27, 210); border: 1px solid #174253; border-radius: 2px; }
+            QLabel#brand { color: #ddfaff; font: 300 23pt "Segoe UI"; letter-spacing: 4px; }
+            QLabel#eyebrow { color: #69a9bf; font: 700 8pt "Segoe UI"; letter-spacing: 1px; }
+            QLabel#sectionTitle { color: #a8e7f8; font: 700 9pt "Segoe UI"; letter-spacing: 1px; }
+            QLabel#muted { color: #8daebc; font: 9pt "Segoe UI"; }
+            QLabel#clock { color: #9bc8d8; font: 10pt "Consolas"; padding: 0 12px; }
+            QLabel#statusPill { color: #97efff; background: #10313d; border: 1px solid #2c7183; padding: 6px 10px; font: 700 8pt "Segoe UI"; }
+            QFrame#metricCard { background: #071c28; border: 1px solid #194052; border-left: 2px solid #3fb3d1; }
+            QLabel#metricValue { color: #d0f4ff; font: 600 9pt "Segoe UI"; }
+            QListWidget#sessions { background: transparent; border: 0; color: #a9d1df; outline: 0; }
+            QListWidget#sessions::item { padding: 10px 8px; border-left: 2px solid transparent; }
+            QListWidget#sessions::item:selected { background: #10394a; border-left: 2px solid #68e3ff; color: #d3f9ff; }
+            QScrollArea#systemScroll { background: transparent; border: 0; }
+            QScrollArea#chatScroll { background: rgba(3, 16, 25, 225); border: 1px solid #174253; }
             QWidget#chatPanel { background: transparent; }
-            QFrame[objectName^="message_"] { background: #122238; border: 1px solid #203b56; border-radius: 10px; }
-            QLabel#message_author { color: #69cfff; font: 700 8pt "Segoe UI"; }
-            QLabel#message_body { color: #e0eaf5; font: 10pt "Segoe UI"; }
-            QLineEdit#promptInput { background: #0b1421; color: #edf6ff; border: 1px solid #29445f; border-radius: 9px; padding: 12px 14px; font: 10pt "Segoe UI"; }
-            QLineEdit#promptInput:focus { border: 1px solid #42bde8; }
-            QPushButton { border: 0; border-radius: 9px; padding: 10px 13px; font: 700 9pt "Segoe UI"; }
-            QPushButton#primaryButton { background: #087fae; color: white; }
-            QPushButton#primaryButton:hover { background: #0b9acb; }
-            QPushButton#secondaryButton { background: #1a2d43; color: #b9ddf5; border: 1px solid #2b4b67; }
-            QPushButton#secondaryButton:hover { background: #223e59; }
-            QCheckBox { color: #a9bfd2; spacing: 8px; font: 9pt "Segoe UI"; }
+            QFrame#message_user { background: #12303e; border: 1px solid #286477; border-radius: 2px; }
+            QFrame#message_assistant { background: #091f2b; border: 1px solid #1c4859; border-left: 2px solid #4ad0ec; border-radius: 2px; }
+            QLabel#message_author { color: #65d6ed; font: 700 8pt "Segoe UI"; letter-spacing: 1px; }
+            QLabel#message_body { color: #e0f2f6; font: 10pt "Segoe UI"; }
+            QLineEdit#promptInput { background: #061924; color: #edfaff; border: 1px solid #2a6376; border-radius: 2px; padding: 10px 12px; font: 10pt "Segoe UI"; }
+            QLineEdit#promptInput:focus { border: 1px solid #6de7ff; }
+            QPushButton { background: #102c39; color: #b8e8f3; border: 1px solid #275d6f; border-radius: 2px; padding: 8px 10px; font: 600 9pt "Segoe UI"; }
+            QPushButton:hover { background: #17485a; border-color: #5dd9f4; }
+            QPushButton:disabled { color: #607980; border-color: #233d44; background: #10212a; }
+            QPushButton#headerButton { color: #a9dbe9; background: transparent; font: 700 8pt "Segoe UI"; }
+            QPushButton#primaryButton { background: #17647b; border: 1px solid #4ac1de; color: #f0fdff; }
+            QPushButton#primaryButton:hover { background: #25839c; }
+            QPushButton#secondaryButton { background: #102f3c; color: #bbf0fc; border: 1px solid #327a8c; }
+            QPushButton#secondaryButton[active="true"] { background: #7d5021; color: #fff; border-color: #e9af64; }
+            QCheckBox { color: #c3dce3; spacing: 8px; font: 9pt "Segoe UI"; }
             QCheckBox::indicator { width: 15px; height: 15px; }
-            QScrollBar:vertical { background: #0b1421; width: 8px; margin: 2px; }
-            QScrollBar::handle:vertical { background: #29445f; border-radius: 4px; min-height: 24px; }
+            QScrollBar:vertical { background: #061720; width: 8px; margin: 2px; }
+            QScrollBar::handle:vertical { background: #32687a; min-height: 24px; }
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
         """)
+
+    def _update_clock(self):
+        self.clock_label.setText(QDateTime.currentDateTime().toString("dd/MM/yyyy  ·  HH:mm:ss"))
+
+    def _toggle_fullscreen(self):
+        if self.isFullScreen():
+            self.showNormal()
+            self.fullscreen_button.setText("TELA CHEIA  ⛶")
+        else:
+            self.showFullScreen()
+            self.fullscreen_button.setText("SAIR DA TELA CHEIA  ⛶")
+
+    def _exit_fullscreen(self):
+        if self.isFullScreen():
+            self._toggle_fullscreen()
 
     def _startup_script(self) -> Path:
         appdata = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
