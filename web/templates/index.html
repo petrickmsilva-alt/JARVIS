@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf }}">
+  <title>J.A.R.V.I.S · Central de comando</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script defer src="{{ url_for('static', filename='app.js') }}"></script>
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="JARVIS, início">
+      <span class="brand-mark"><span></span></span>
+      <span><strong>J.A.R.V.I.S</strong><small>PERSONAL INTELLIGENCE SYSTEM</small></span>
+    </a>
+    <div class="top-center"><span class="status-dot"></span> CENTRAL DE COMANDO <span class="top-separator">/</span> ACESSO PESSOAL</div>
+    <div class="top-actions"><span id="clock" class="clock" aria-label="Hora local"></span><button id="logout" class="text-button" type="button">SAIR <span>↗</span></button></div>
+  </header>
+
+  <main class="workspace">
+    <aside class="side-panel left-panel">
+      <div class="section-overline"><span>01 / NAVEGAÇÃO</span><span class="tiny-symbol">✳</span></div>
+      <div class="side-title">Seu espaço<span class="accent">.</span></div>
+      <p class="side-copy">Um lugar para pensar, criar e decidir com clareza.</p>
+      <button class="nav-current" type="button" id="new-chat"><span class="nav-icon">✧</span><span><strong>Nova conversa</strong><small>Comece do zero</small></span><span class="nav-arrow">↗</span></button>
+      <div class="side-divider"></div>
+      <div class="section-overline"><span>COMECE POR AQUI</span><span>↗</span></div>
+      <div class="prompt-list">
+        <button type="button" class="suggestion" data-prompt="Tenho uma ideia e quero avaliar oportunidades, riscos e próximos passos."><span>01</span><strong>Debater uma ideia</strong><b>↗</b></button>
+        <button type="button" class="suggestion" data-prompt="Ajude-me a organizar minhas prioridades de hoje."><span>02</span><strong>Organizar o dia</strong><b>↗</b></button>
+        <button type="button" class="suggestion" data-prompt="Ajude-me a transformar um objetivo em um plano de ação prático."><span>03</span><strong>Criar um plano</strong><b>↗</b></button>
+      </div>
+      <div class="side-bottom"><span class="corner-icon">⌁</span><p><strong>CONVERSA TEMPORÁRIA</strong><br>O histórico fica somente nesta página e é apagado ao recarregar.</p></div>
+    </aside>
+
+    <section class="center-panel" aria-label="Conversa com JARVIS">
+      <div class="panel-heading"><span><i class="status-dot"></i> SISTEMA DE INTELIGÊNCIA PESSOAL</span><span>JARVIS <b class="dim">/</b> WEB</span></div>
+      <div class="hero" id="hero">
+        <div class="hero-side hero-left"><span>INTERFACE</span><strong>01<span>.</span></strong><small>SESSÃO<br>AUTENTICADA</small><i></i></div>
+        <div class="hero-content"><div class="orb" aria-hidden="true"><div class="orb-ring ring-one"></div><div class="orb-ring ring-two"></div><div class="orb-ring ring-three"></div><div class="orb-core"></div></div><div class="hero-text"><span class="eyebrow-line"><i></i> SEMPRE À DISPOSIÇÃO <i></i></span><h1>Olá, Diretor<span>.</span></h1><p>O que vamos criar hoje?</p></div></div>
+        <div class="hero-side hero-right"><span>ASSISTENTE</span><strong>IA<span>.</span></strong><small>AGUARDANDO<br>MENSAGEM</small><i></i></div>
+      </div>
+      <div class="conversation-header"><div><span class="section-index">02 /</span><strong>CONVERSA ATUAL</strong></div><span class="conversation-hint"><i class="status-dot"></i> CONVERSA DA SESSÃO</span><button type="button" class="mobile-new-chat" id="mobile-new-chat">+ NOVA</button></div>
+      <div id="messages" class="messages" role="log" aria-live="polite" aria-label="Mensagens da conversa">
+        <div class="message assistant"><div class="message-avatar">J</div><div class="message-content"><div class="message-meta"><strong>J.A.R.V.I.S</strong><span>ASSISTENTE</span></div><p>Olá, Diretor. Estou pronto para ajudar. Conte sua ideia, faça uma pergunta ou escolha uma sugestão ao lado.</p></div></div>
+      </div>
+      <form id="chat-form" class="composer">
+        <label class="sr-only" for="prompt">Sua mensagem</label>
+        <textarea id="prompt" placeholder="Escreva ou dite aqui..." rows="1" maxlength="4000" required></textarea>
+        <div class="composer-actions"><button id="dictate" class="icon-button" type="button" title="Ditar mensagem" aria-label="Ditar mensagem">◉</button><button id="send" class="send-button" type="submit"><span>ENVIAR</span><b>↗</b></button></div>
+      </form>
+      <div class="composer-foot"><span><i class="status-dot"></i> <span id="state">PRONTO PARA CONVERSAR</span></span><span>ENTER PARA ENVIAR <b>·</b> SHIFT + ENTER PARA NOVA LINHA</span></div>
+    </section>
+
+    <aside class="side-panel right-panel">
+      <div class="section-overline"><span>03 / SISTEMA</span><span class="tiny-symbol">✳</span></div>
+      <div class="side-title">Em sintonia<span class="accent">.</span></div>
+      <p class="side-copy">Tudo o que você precisa para uma conversa mais inteligente.</p>
+      <div class="capability-card"><div class="card-icon">✧</div><div><strong>Conselho de decisão</strong><p>Apresente uma ideia. O Anjo, o Demônio e o Juiz ajudam a avaliar.</p><span>INTEGRADO AO JARVIS <b>↗</b></span></div></div>
+      <div class="capability-card voice-card"><div class="card-icon">◉</div><div><strong>Converse por voz</strong><p>Dite sua mensagem e revise antes de enviar. Depende do navegador.</p><span>ENTRADA POR MICROFONE <b>↗</b></span></div></div>
+      <div class="side-divider"></div>
+      <div class="section-overline"><span>REPRODUÇÃO</span><span>ÁUDIO</span></div>
+      <label class="toggle-row"><span><strong>Ler respostas em voz alta</strong><small>Usa as vozes do navegador</small></span><input id="speech-toggle" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
+      <label class="voice-label" for="voice-select">VOZ DE REPRODUÇÃO</label>
+      <select id="voice-select" aria-label="Voz de reprodução"><option value="">Padrão do dispositivo</option></select>
+      <div class="side-bottom info-note"><span class="corner-icon">◎</span><p><strong>VERSÃO WEB</strong><br>Não acessa arquivos ou programas do seu computador.</p></div>
+    </aside>
+  </main>
+  <footer class="footer"><span>J.A.R.V.I.S <b>·</b> PERSONAL INTELLIGENCE SYSTEM</span><span>PROJETADO PARA PENSAR COM VOCÊ <b>✳</b></span></footer>
+</div>
+</body>
+</html>

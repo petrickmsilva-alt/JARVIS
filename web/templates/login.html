@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Entrar · J.A.R.V.I.S</title><link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}"></head>
+<body class="login-body">
+  <main class="login-card">
+    <div class="login-brand"><span class="brand-mark"><span></span></span><span><strong>J.A.R.V.I.S</strong><small>PERSONAL INTELLIGENCE SYSTEM</small></span></div>
+    <div class="login-art" aria-hidden="true"><div class="login-art-core"></div></div>
+    <div class="login-inner"><div class="section-overline"><span>ACESSO RESTRITO</span><span>01 / 01</span></div><h1>Bem-vindo<span class="accent">.</span></h1><p>Informe sua senha para acessar sua central de inteligência pessoal.</p>
+      {% if error %}<p class="login-error" role="alert">{{ error }}</p>{% endif %}
+      <form method="post" action="{{ url_for('login') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><label for="password">SENHA DE ACESSO</label><input id="password" name="password" type="password" autocomplete="current-password" required autofocus maxlength="512" placeholder="Digite sua senha"><button class="send-button login-submit" type="submit"><span>ACESSAR SISTEMA</span><b>↗</b></button></form>
+      <div class="login-foot"><i class="status-dot"></i> SUA SESSÃO É PROTEGIDA POR SENHA</div>
+    </div>
+  </main>
+</body>
+</html>
