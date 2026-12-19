@@ -1,0 +1,4 @@
+name = "Brainstorm — Conselho de Decisão"
+description = "Debate simulado entre Anjo, Demônio e Juiz para avaliar ideias."
+priority = true
+keywords = ["brainstorm", "brainstorming", "debate multiagente", "debate multi agente", "advogado do diabo", "conselho de decisao", "conselho de decisão"]

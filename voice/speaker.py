@@ -41,9 +41,9 @@ class JarvisSpeaker:
         self.selected_voice = self._select_voice()
         if self.selected_voice:
             self.engine.setProperty("voice", self.selected_voice.id)
-            logger.info("Voz local masculina de contingência: %s", self.selected_voice.name)
+            logger.info("Voz local feminina de contingência: %s", self.selected_voice.name)
         else:
-            logger.warning("Nenhuma voz masculina pt-BR instalada para contingência local.")
+            logger.warning("Nenhuma voz feminina pt-BR instalada para contingência local.")
 
     def _select_voice(self):
         if not self.voices:
@@ -53,9 +53,9 @@ class JarvisSpeaker:
             for voice in self.voices:
                 if VOICE_ID.casefold() in str(voice.id).casefold():
                     gender = str(getattr(voice, "gender", "")).casefold()
-                    if gender in ("male", "masculine"):
+                    if gender in ("female", "feminine"):
                         return voice
-                    logger.warning("VOICE_ID aponta para uma voz que não é masculina; ignorando.")
+                    logger.warning("VOICE_ID aponta para uma voz que não é feminina; ignorando.")
                     break
             else:
                 logger.warning("VOICE_ID não corresponde a uma voz SAPI5 instalada.")
@@ -69,15 +69,15 @@ class JarvisSpeaker:
             if "pt-br" in info or "portuguese" in info or "portugues" in info:
                 portuguese.append(voice)
 
-        male = []
+        female = []
         for voice in portuguese:
             gender = str(getattr(voice, "gender", "")).casefold()
             name = (str(voice.name) + " " + str(voice.id)).casefold()
-            if gender in ("male", "masculine") or any(
-                token in name for token in ("antonio", "daniel", "ricardo")
+            if gender in ("female", "feminine") or any(
+                token in name for token in ("maria", "francisca", "luciana")
             ):
-                male.append(voice)
-        return male[0] if male else None
+                female.append(voice)
+        return female[0] if female else None
 
     @staticmethod
     async def _collect_edge_audio(text: str, voice: str, stop_event: Event | None):
@@ -86,8 +86,8 @@ class JarvisSpeaker:
         communicate = edge_tts.Communicate(
             text,
             voice,
-            rate="+5%",
-            pitch="-2Hz",
+            rate="-10%",
+            pitch="-15Hz",
             connect_timeout=8,
             receive_timeout=15,
             max_retries=1,
@@ -108,7 +108,7 @@ class JarvisSpeaker:
         return b"".join(chunks)
 
     def _generate_edge_audio(self, text: str, stop_event: Event | None) -> bytes:
-        voice = os.getenv("EDGE_TTS_VOICE", "pt-BR-AntonioNeural").strip()
+        voice = os.getenv("EDGE_TTS_VOICE", "pt-BR-FranciscaNeural").strip()
         return asyncio.run(
             asyncio.wait_for(
                 self._collect_edge_audio(text, voice, stop_event),
@@ -191,8 +191,8 @@ class JarvisSpeaker:
         self._ensure_sapi_engine()
         if not self.selected_voice and not self._injected_engine:
             logger.error(
-                "Voz neural indisponível e nenhuma voz masculina pt-BR instalada; "
-                "a voz feminina do Windows não será usada."
+                "Voz neural indisponível e nenhuma voz feminina pt-BR instalada; "
+                "nenhuma outra voz será usada."
             )
             return False
         loop_started = False

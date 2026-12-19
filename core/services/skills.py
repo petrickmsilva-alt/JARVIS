@@ -55,6 +55,7 @@ class SkillManager:
                     "name": str(metadata.get("name", skill_dir.name))[:80],
                     "description": str(metadata.get("description", ""))[:240],
                     "keywords": keywords,
+                    "priority": metadata.get("priority") is True,
                     "path": skill_file,
                 })
             except (OSError, ValueError, tomllib.TOMLDecodeError) as exc:
@@ -73,7 +74,7 @@ class SkillManager:
             score = sum(1 for keyword in skill["keywords"] if keyword in query)
             if score:
                 ranked.append((score, skill))
-        ranked.sort(key=lambda item: (-item[0], item[1]["name"].casefold()))
+        ranked.sort(key=lambda item: (-int(item[1]["priority"]), -item[0], item[1]["name"].casefold()))
         return [item[1] for item in ranked[:self.MAX_SKILLS]]
 
     def build_context(self, prompt: str) -> str:

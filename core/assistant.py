@@ -61,7 +61,8 @@ class JarvisAssistant:
             return (
                 "Comandos disponiveis: ajuda, status, horas, data, nova conversa e sair. "
                 "Tambem posso responder perguntas e manter o contexto desta conversa "
-                "usando o provedor de inteligencia artificial configurado."
+                "usando o provedor de inteligencia artificial configurado. "
+                "Para um conselho de decisão, diga: brainstorm e apresente sua ideia."
             )
 
         if normalized in ("status", "situacao do sistema"):
@@ -71,11 +72,11 @@ class JarvisAssistant:
                 f"Provedor de IA: {ai_status}. Sessões de conversa habilitadas."
             )
 
-        if "hora" in normalized:
+        if normalized in ("hora", "horas", "que horas sao", "que horas são"):
             current_time = datetime.now().strftime("%H:%M")
             return f"Agora sao {current_time}."
 
-        if "data" in normalized or "dia e hoje" in normalized:
+        if normalized in ("data", "qual a data", "que dia e hoje", "que dia é hoje"):
             current_date = datetime.now().strftime("%d/%m/%Y")
             return f"Hoje e {current_date}."
 

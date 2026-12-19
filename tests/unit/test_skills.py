@@ -58,6 +58,22 @@ class SkillManagerTests(unittest.TestCase):
         manager = SkillManager(self.root)
         self.assertEqual(manager.build_context("Brobond"), "")
 
+    def test_brainstorm_skill_is_prioritized_and_injected(self):
+        with patch.dict("os.environ", {"AI_PROVIDER": "off"}, clear=False):
+            engine = AIEngine(Settings.from_environment())
+        provider = Mock()
+        provider.generate.return_value = "debate"
+        engine.provider = provider
+        engine.ask("Brainstorm sobre vendas, estoque, ERP e Brobond: minha ideia")
+        prompt = provider.generate.call_args.kwargs["system_prompt"]
+        for text in ("Brainstorm — Conselho de Decisão", "O ANJO", "O DEMÔNIO", "O JUIZ"):
+            self.assertIn(text, prompt)
+
+    def test_brainstorm_synonyms_activate_skill(self):
+        manager = SkillManager()
+        for phrase in ("advogado do diabo", "debate multiagente", "conselho de decisão"):
+            self.assertIn("O DEMÔNIO", manager.build_context(phrase))
+
     def test_ai_engine_injects_skill_into_provider_system_prompt(self):
         with patch.dict("os.environ", {"AI_PROVIDER": "off"}, clear=False):
             engine = AIEngine(Settings.from_environment())

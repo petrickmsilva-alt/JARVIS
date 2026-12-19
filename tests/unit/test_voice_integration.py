@@ -325,13 +325,13 @@ class InterruptibleSpeechTests(unittest.TestCase):
             self.assertTrue(speaker.speak("Olá, Diretor."))
         play.assert_called_once_with(b"mp3-bytes", None)
 
-    def test_neural_voice_failure_does_not_use_female_local_sapi_voice(self):
+    def test_neural_voice_failure_without_local_female_voice(self):
         speaker = JarvisSpeaker()
         with patch.object(speaker, "_speak_edge", side_effect=TimeoutError), \
              patch.object(speaker, "_ensure_sapi_engine"):
             self.assertFalse(speaker.speak("Resposta de contingência."))
 
-    def test_sapi_voice_selection_rejects_female_portuguese_voice(self):
+    def test_sapi_voice_selection_prefers_female_portuguese_voice(self):
         from types import SimpleNamespace
         speaker = JarvisSpeaker()
         speaker.voices = [SimpleNamespace(
@@ -340,6 +340,12 @@ class InterruptibleSpeechTests(unittest.TestCase):
             gender="Female",
             languages="pt-BR",
         )]
+        self.assertEqual(speaker._select_voice(), speaker.voices[0])
+
+    def test_sapi_voice_selection_rejects_male_portuguese_voice(self):
+        from types import SimpleNamespace
+        speaker = JarvisSpeaker()
+        speaker.voices = [SimpleNamespace(name="Antonio", id="pt-BR-Antonio", gender="Male", languages="pt-BR")]
         self.assertIsNone(speaker._select_voice())
 
     def test_stop_during_neural_voice_does_not_start_local_fallback(self):
