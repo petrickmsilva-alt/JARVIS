@@ -40,3 +40,9 @@ O Render pode colocar o serviço gratuito em repouso após inatividade, causando
 ## Teste local (apenas desenvolvimento)
 
 Instale `requirements-web.txt`, defina valores de teste fortes em `JARVIS_SESSION_SECRET` e `JARVIS_WEB_PASSWORD`, e inicie `gunicorn web.app:app --bind 127.0.0.1:8000 --workers 1 --threads 4`. Para testar cookies em HTTP local, somente em sua máquina, configure `JARVIS_INSECURE_LOCAL=1`. Essa variável não pode ser usada em produção. No Windows, use o servidor de testes Flask ou execute o Gunicorn em Linux; o aplicativo desktop continua sendo iniciado pelo `start.ps1`.
+
+## Diagnóstico quando o JARVIS não responde
+
+Na página, **Configuração de IA** indica apenas se existe uma configuração aparente; isso não verifica a chave nem faz uma chamada ao provedor. Se houver falha na mensagem, o JARVIS informa quando possível se houve recusa de autenticação, limite de uso, erro de modelo, conexão ou tempo esgotado. As mensagens são genéricas para não expor segredos. No Render, verifique `AI_PROVIDER=groq` e se `GROQ_API_KEY` tem a chave da Groq — distinta da senha do site. Depois de alterar variáveis, aguarde o redeploy. Nunca envie as chaves ou senhas ao solicitar suporte.
+
+A versão web usa um prazo padrão de 45 segundos para OpenAI/Groq, em vez dos 15 segundos do desktop; `OPENAI_TIMEOUT`, quando definido, continua prevalecendo. As solicitações longas enviam uma quantidade limitada das mensagens mais recentes para não exceder o limite de tamanho do serviço. Isso pode reduzir o contexto disponível em conversas extensas.

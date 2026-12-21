@@ -49,8 +49,27 @@
     window.speechSynthesis.speak(utterance);
   }
   async function post(url, body) {
-    return fetch(url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify(body) });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 105000);
+    try {
+      return await fetch(url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify(body), signal: controller.signal });
+    } finally { clearTimeout(timer); }
   }
+  async function refreshProviderStatus() {
+    const label = $("#provider-status");
+    label.textContent = "Verificando configuração...";
+    try {
+      const response = await fetch("/api/status", {credentials: "same-origin"});
+      if (response.status === 401) { window.location.assign("/login"); return; }
+      if (!response.ok) throw new Error("Falha na verificação");
+      const info = await response.json();
+      label.textContent = info.message;
+    } catch (_) {
+      label.textContent = "Não foi possível verificar a configuração do serviço.";
+    }
+  }
+  $("#refresh-status").addEventListener("click", refreshProviderStatus);
+  refreshProviderStatus();
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const prompt = input.value.trim();
@@ -60,20 +79,26 @@
       status("AGUARDE O DITADO, REVISE E ENVIE NOVAMENTE");
       return;
     }
-    const past = history.slice(-20).map(item => ({role: item.role, content: item.content.slice(0, 6000)}));
+    const past = history.slice(-20).map(item => ({role: item.role, content: Array.from(item.content).slice(0, 6000).join("")}));
+    // Evita exceder o limite de corpo do servidor com texto UTF-8 extenso.
+    while (past.length && new Blob([JSON.stringify({ message: prompt, history: past })]).size > 60000) past.shift();
     appendMessage("user", prompt); input.value = ""; resetInputHeight();
     setBusy(true); status("PROCESSANDO SUA MENSAGEM", "thinking");
     try {
       const response = await post("/api/chat", { message: prompt, history: past });
       if (response.status === 401) { window.location.assign("/login"); return; }
-      const data = await response.json();
+      if (response.status === 403) throw new Error("A sessão mudou ou expirou. Atualize a página e entre novamente, se necessário.");
+      let data;
+      try { data = await response.json(); }
+      catch (_) { throw new Error("O serviço retornou uma resposta inesperada. Tente novamente."); }
       if (!response.ok) throw new Error(data.error || "Não foi possível obter uma resposta.");
       appendMessage("assistant", data.answer);
       history.push({role: "user", content: prompt}, {role: "assistant", content: data.answer});
       history = history.slice(-20);
-      status("RESPOSTA CONCLUÍDA"); speak(data.answer);
+      status("RESPOSTA CONCLUÍDA");
+      try { speak(data.answer); } catch (_) { status("RESPOSTA RECEBIDA — VOZ INDISPONÍVEL"); }
     } catch (error) {
-      appendMessage("assistant", error.message || "Não foi possível conectar ao serviço.");
+      appendMessage("assistant", error.name === "AbortError" ? "A resposta demorou demais. Tente novamente." : (error.message || "Não foi possível conectar ao serviço."));
       status("VERIFIQUE A CONEXÃO");
       // A fala não respondida volta ao campo para o usuário tentar novamente.
       input.value = prompt; resetInputHeight();

@@ -12,6 +12,8 @@ from dataclasses import replace
 from datetime import timedelta
 
 from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
+import openai
+import requests
 
 from ai.engine import AIEngine
 from core.services.settings import Settings
@@ -38,6 +40,45 @@ class FailureLimiter:
 
 def _same(left: str, right: str) -> bool:
     return hmac.compare_digest(left.encode("utf-8"), right.encode("utf-8"))
+
+
+def _provider_error(exc: Exception) -> tuple[str, str]:
+    """Mensagens sem conteúdo da exceção, prompt, credenciais ou URL do provedor."""
+    if isinstance(exc, openai.APITimeoutError) or isinstance(exc, requests.Timeout):
+        return "provider_timeout", "A IA demorou para responder. Tente novamente em instantes."
+    if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
+        return "provider_auth", "A IA recusou a autenticação ou permissão. Verifique a chave do provedor no Render."
+    if isinstance(exc, openai.RateLimitError):
+        return "provider_limit", "O provedor atingiu um limite de uso. Aguarde e confira os limites do seu plano."
+    if isinstance(exc, (openai.NotFoundError, openai.BadRequestError)):
+        return "provider_request", "O provedor recusou a solicitação. Confira o modelo configurado e sua disponibilidade."
+    if isinstance(exc, (openai.APIConnectionError, requests.ConnectionError)):
+        return "provider_connection", "Não foi possível conectar ao provedor de IA. Tente novamente mais tarde."
+    if isinstance(exc, openai.APIStatusError):
+        return "provider_unavailable", "O provedor de IA está indisponível ou recusou a solicitação. Tente novamente."
+    return "provider_error", "Não foi possível obter uma resposta da IA. Confira a configuração e tente novamente."
+
+
+def _web_settings() -> Settings:
+    settings = Settings.from_environment()
+    # Maior margem apenas na versão web; respeita configuração explícita.
+    if not os.getenv("OPENAI_TIMEOUT", "").strip():
+        settings = replace(settings, openai_timeout=45.0)
+    return settings
+
+
+def _configuration_status() -> dict[str, str | bool]:
+    settings = _web_settings()
+    if settings.ai_enabled:
+        return {"configured": True, "message": "IA configurada; conexão ainda não verificada."}
+    requested = os.getenv("AI_PROVIDER", "groq").strip().lower()
+    if requested == "groq":
+        message = "IA não configurada: adicione GROQ_API_KEY nas variáveis do Render."
+    elif requested == "openai":
+        message = "IA não configurada: confira OPENAI_API_KEY e a autorização de uso pago."
+    else:
+        message = "IA desativada ou configuração inválida: confira AI_PROVIDER no Render."
+    return {"configured": False, "message": message}
 
 
 def create_app(config_override: dict | None = None) -> Flask:
@@ -111,6 +152,18 @@ def create_app(config_override: dict | None = None) -> Flask:
             return redirect(url_for("login"))
         return render_template("index.html", csrf=csrf_token())
 
+    @app.get("/api/status")
+    def provider_status():
+        if not session.get("authenticated"):
+            return jsonify(error="Sessão encerrada. Entre novamente."), 401
+        return jsonify(_configuration_status())
+
+    @app.errorhandler(413)
+    def request_too_large(_error):
+        if request.path.startswith("/api/"):
+            return jsonify(error="A conversa está longa demais. Inicie uma nova conversa e tente novamente.", code="request_too_large"), 413
+        return "Solicitação muito grande.", 413
+
     @app.post("/api/logout")
     def logout():
         if not session.get("authenticated"):
@@ -146,7 +199,7 @@ def create_app(config_override: dict | None = None) -> Flask:
         sanitized.append({"role": "user", "content": prompt.strip()})
         engine = None
         try:
-            settings = Settings.from_environment()
+            settings = _web_settings()
             # Esta versão não possui ferramentas e não controla o computador.
             settings = replace(settings, ai_system_prompt=(
                 "Você é JARVIS, assistente pessoal acessado por um site. Responda em português brasileiro. "
@@ -156,14 +209,15 @@ def create_app(config_override: dict | None = None) -> Flask:
             ))
             engine = AIEngine(settings, logging.getLogger("jarvis.web"))
             if not engine.available:
-                return jsonify(error="Provedor de IA não configurado. Verifique as variáveis do Render."), 503
-            answer = engine.ask(prompt.strip(), conversation_history=sanitized)
+                return jsonify(error=_configuration_status()["message"], code="provider_not_configured"), 503
+            answer = engine.ask(prompt.strip(), conversation_history=sanitized, raise_errors=True)
             if not answer:
                 return jsonify(error="O provedor não respondeu. Verifique configuração e disponibilidade."), 502
             return jsonify(answer=answer)
         except Exception as exc:
             app.logger.warning("Falha ao processar consulta de IA (%s).", type(exc).__name__)
-            return jsonify(error="Não foi possível processar a mensagem."), 500
+            code, message = _provider_error(exc)
+            return jsonify(error=message, code=code), 502
         finally:
             if engine:
                 engine.close()

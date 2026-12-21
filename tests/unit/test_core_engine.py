@@ -180,6 +180,17 @@ class CoreEngineTests(unittest.TestCase):
         self.assertIsNone(engine.ask("teste"))
         engine.close()
 
+    def test_engine_can_opt_in_to_propagate_provider_failure(self):
+        with patch.dict(os.environ, {"AI_PROVIDER": "off"}, clear=False):
+            engine = AIEngine(Settings.from_environment())
+        fake = Mock()
+        fake.name = "mock"
+        fake.generate.side_effect = RuntimeError("erro simulado")
+        engine.provider = fake
+        self.assertIsNone(engine.ask("teste"))
+        with self.assertRaises(RuntimeError):
+            engine.ask("teste", raise_errors=True)
+
     def test_openai_provider_transcribes_audio_with_configured_model(self):
         from ai.providers.openai_provider import OpenAIProvider
         fake_client = Mock()

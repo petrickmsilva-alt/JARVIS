@@ -83,6 +83,8 @@ class AIEngine:
         prompt: str,
         conversation_history: list[dict[str, str]] | None = None,
         memory_context: str = "",
+        *,
+        raise_errors: bool = False,
     ) -> str | None:
         if not self.provider:
             return None
@@ -98,6 +100,8 @@ class AIEngine:
                 self.provider.name,
                 type(exc).__name__,
             )
+            if raise_errors:
+                raise
             return None
 
     def act(
