@@ -59,6 +59,16 @@ class WebTests(unittest.TestCase):
         self.assertNotIn("secret", result.get_data(as_text=True))
         engine.close.assert_called_once()
 
+    def test_holographic_ui_keeps_voice_and_settings_controls(self):
+        self.login()
+        response = self.client.get("/")
+        page = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        for control in ("mic-state", "continuous-voice", "state", "messages", "prompt", "send", "new-chat", "mobile-new-chat", "logout", "recognition-mode", "speech-toggle", "voice-select", "test-voice", "dictate", "talk", "provider-status", "refresh-status"):
+            self.assertEqual(page.count(f'id="{control}"'), 1, control)
+        self.assertIn('<details class="settings">', page)
+        self.assertIn('hologram.css', page)
+
     def test_missing_or_short_security_settings_fail_closed(self):
         with self.assertRaises(RuntimeError):
             create_app({"SECRET_KEY": "short", "WEB_PASSWORD": "safe-test-password"})

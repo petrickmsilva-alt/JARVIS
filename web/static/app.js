@@ -7,11 +7,16 @@
   const csrf = document.querySelector('meta[name="csrf-token"]').content;
   const talk = $("#talk"), feedback = $("#voice-feedback"), mode = $("#recognition-mode"), testVoice = $("#test-voice");
   const continuousButton = $("#continuous-voice");
+  const micState = $("#mic-state"), micLabel = $("#mic-state span");
+  function showMicrophone(active) {
+    micState.classList.toggle("active", active);
+    micLabel.textContent = active ? "MICROFONE ATIVO" : "MICROFONE INATIVO";
+  }
   let continuous = false, resumeTimer = null, speaking = false, speechGeneration = 0, listeningSince = 0, rapidEnds = 0;
   let history = [], busy = false, listening = false, recognition = null, recorder = null, stream = null;
   let voiceAuto = false, voiceText = "", voiceFailed = false, recordingTimer = null, providerAvailable = false, starting = false;
   function voiceStatus(text, kind = "") { feedback.textContent = text; feedback.className = `voice-feedback ${kind}`; }
-  function releaseStream() { if (stream) stream.getTracks().forEach(track => track.stop()); stream = null; clearTimeout(recordingTimer); }
+  function releaseStream() { if (stream) { stream.getTracks().forEach(track => track.stop()); showMicrophone(false); } stream = null; clearTimeout(recordingTimer); }
   function stopListening(cancel = false) {
     if (cancel) { voiceFailed = true; voiceAuto = false; }
     if (recognition && listening && !recorder) { try { cancel ? recognition.abort() : recognition.stop(); } catch (_) {} }
@@ -23,6 +28,7 @@
     state.textContent = text;
     orb.classList.toggle("is-thinking", mode === "thinking");
     orb.classList.toggle("is-listening", mode === "listening");
+    orb.classList.toggle("is-speaking", mode === "speaking");
   }
   function appendMessage(role, content) {
     const box = document.createElement("div"); box.className = `message ${role}`;
@@ -76,6 +82,7 @@
     window.speechSynthesis.cancel();
     const cleaned = speechText(text);
     if (!cleaned) { speaking = false; scheduleContinuous(); return false; }
+    status("JARVIS ESTÁ FALANDO", "speaking");
     const utterance = new SpeechSynthesisUtterance(cleaned);
     utterance.lang = "pt-BR";
     utterance.rate = 1.18;
@@ -84,6 +91,7 @@
     const finished = (failed = false) => {
       if (generation !== speechGeneration) return;
       speaking = false;
+      if (!busy) status(continuous ? "AGUARDANDO SUA FALA" : "PRONTO PARA CONVERSAR");
       if (failed) voiceStatus("Não foi possível reproduzir a voz. Verifique o volume e toque em Ouvir resposta.", "error");
       scheduleContinuous();
     };
@@ -178,7 +186,7 @@
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   function stopContinuous(message = "Conversa contínua desligada. O microfone foi interrompido.") {
     const wasContinuous = continuous; continuous = false; clearTimeout(resumeTimer);
-    continuousButton.textContent = "🎙 INICIAR CONVERSA CONTÍNUA"; continuousButton.classList.remove("active");
+    continuousButton.textContent = "INICIAR CONVERSA CONTÍNUA"; continuousButton.classList.remove("active");
     continuousButton.setAttribute("aria-pressed", "false");
     dictate.disabled = busy; talk.disabled = busy; continuousButton.disabled = busy;
     if (wasContinuous) {
@@ -255,16 +263,16 @@
         finishVoice(result.text);
       } catch (error) { voiceFailed = true; finishVoice(""); voiceStatus(error.name === "AbortError" ? "A transcrição demorou demais. Tente novamente." : (error.message || "Falha na transcrição."), "error"); status("FALHA NA TRANSCRIÇÃO"); }
     };
-    activeRecorder.start(); listening = true; starting = false;
+    activeRecorder.start(); showMicrophone(true); listening = true; starting = false;
     voiceStatus("Gravando. Toque novamente no botão para parar e enviar o áudio; limite de 30 segundos."); status("OUVINDO — FALE SUA MENSAGEM", "listening");
     recordingTimer = setTimeout(() => { if (activeRecorder.state === "recording") activeRecorder.stop(); }, 30000);
   }
   if (Recognition) {
     recognition = new Recognition(); recognition.lang = "pt-BR"; recognition.interimResults = false; recognition.continuous = false;
-    recognition.onstart = () => { if (voiceFailed) { try { recognition.abort(); } catch (_) {} return; } listening = true; starting = false; listeningSince = Date.now(); status("OUVINDO — FALE SUA MENSAGEM", "listening"); voiceStatus(continuous ? "Conversa contínua ativa: estou ouvindo. Use PARAR para desligar." : "Ouvindo pelo navegador. Fale sua mensagem."); };
+    recognition.onstart = () => { if (voiceFailed) { try { recognition.abort(); } catch (_) {} return; } listening = true; starting = false; listeningSince = Date.now(); showMicrophone(true); status("OUVINDO — FALE SUA MENSAGEM", "listening"); voiceStatus(continuous ? "Conversa contínua ativa: estou ouvindo. O áudio pode ser enviado ao serviço do navegador." : "Ouvindo pelo navegador. Fale sua mensagem."); };
     recognition.onresult = e => { voiceText += Array.from(e.results).slice(e.resultIndex).filter(r => r.isFinal).map(r => r[0].transcript).join(" "); };
     recognition.onerror = e => { if (voiceFailed) return; if (continuous && e.error === "no-speech") return; if (continuous) stopContinuous(); voiceFailed = true; voiceStatus(e.error === "not-allowed" || e.error === "service-not-allowed" ? "Microfone ou início automático bloqueado. Permita o microfone e clique em INICIAR CONVERSA CONTÍNUA. Se persistir, verifique as permissões do navegador." : `Reconhecimento do navegador falhou (${e.error || "erro"}). Tente o provedor de IA.`, "error"); status("FALHA NO RECONHECIMENTO"); };
-    recognition.onend = () => finishVoice(voiceText);
+    recognition.onend = () => { showMicrophone(false); if (continuous && !voiceText && !voiceFailed) status("AGUARDANDO SUA FALA"); finishVoice(voiceText); };
   }
   async function startVoice(auto) {
     if (busy) return;

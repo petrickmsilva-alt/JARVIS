@@ -4,76 +4,53 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf }}">
-  <title>J.A.R.V.I.S · Central de comando</title>
+  <title>J.A.R.V.I.S · Assistente pessoal</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='hologram.css') }}">
   <script defer src="{{ url_for('static', filename='app.js') }}"></script>
 </head>
-<body>
-<div class="app-shell">
-  <header class="topbar">
-    <a class="brand" href="/" aria-label="JARVIS, início">
-      <span class="brand-mark"><span></span></span>
-      <span><strong>J.A.R.V.I.S</strong><small>PERSONAL INTELLIGENCE SYSTEM</small></span>
-    </a>
-    <div class="top-center"><span class="status-dot"></span> CENTRAL DE COMANDO <span class="top-separator">/</span> ACESSO PESSOAL</div>
-    <div class="top-actions"><span id="clock" class="clock" aria-label="Hora local"></span><button id="logout" class="text-button" type="button">SAIR <span>↗</span></button></div>
+<body class="console-page">
+<div class="console-shell">
+  <header class="console-header">
+    <a class="console-brand" href="/" aria-label="JARVIS, início"><span class="console-brand-icon" aria-hidden="true"><i></i></span><span><strong>J.A.R.V.I.S<span class="brand-period">.</span></strong><small>PERSONAL INTELLIGENCE SYSTEM</small></span></a>
+    <div class="header-actions">
+      <span id="clock" class="console-clock" aria-label="Hora local"></span>
+      <button type="button" id="new-chat" class="header-button" aria-label="Nova conversa"><span aria-hidden="true">+</span> <span class="header-button-text">NOVA CONVERSA</span></button>
+      <details class="settings">
+        <summary class="header-button settings-trigger" aria-label="Abrir configurações"><span aria-hidden="true">⚙</span> <span class="header-button-text">AJUSTES</span></summary>
+        <div class="settings-panel">
+          <div class="settings-heading"><div><span>PAINEL DE CONTROLE</span><h2>Configurações<span>.</span></h2></div><span aria-hidden="true">✳</span></div>
+          <div class="settings-section provider-card" role="status"><span>CONFIGURAÇÃO DE IA</span><p id="provider-status">Verificando configuração...</p><button type="button" id="refresh-status">ATUALIZAR STATUS ↻</button></div>
+          <div class="settings-section"><span class="settings-label">ENTRADA DE VOZ</span><label class="voice-label" for="recognition-mode">Reconhecimento de fala</label><select id="recognition-mode"><option value="auto">Automático</option><option value="provider">Provedor de IA (Groq/OpenAI)</option><option value="browser">Navegador</option></select><p class="settings-hint">Na conversa contínua, o reconhecimento é feito pelo navegador. O áudio pode ser enviado a um serviço externo.</p><div class="alternate-voice"><button id="dictate" class="icon-button" type="button" title="Ditar e revisar antes de enviar" aria-label="Ditar e revisar">◉ DITAR</button><button id="talk" class="talk-button" type="button" title="Falar e enviar uma mensagem">🎙 FALAR</button></div></div>
+          <div class="settings-section"><span class="settings-label">SAÍDA DE VOZ</span><label class="toggle-row"><span><strong>Ler respostas em voz alta</strong><small>Usa as vozes do navegador</small></span><input id="speech-toggle" type="checkbox"><span class="switch" aria-hidden="true"></span></label><label class="voice-label" for="voice-select">Voz de reprodução</label><select id="voice-select" aria-label="Voz de reprodução"><option value="">Padrão do dispositivo</option></select><button id="test-voice" class="test-voice" type="button">▶ Testar voz</button></div>
+          <p class="settings-hint">A conversa fica apenas nesta página. A versão web não acessa arquivos nem programas do computador.</p>
+          <button type="button" id="mobile-new-chat" class="settings-action">＋ Nova conversa</button>
+          <button id="logout" class="settings-action" type="button">↗ Sair da sessão</button>
+        </div>
+      </details>
+    </div>
   </header>
 
-  <main class="workspace">
-    <aside class="side-panel left-panel">
-      <div class="section-overline"><span>01 / NAVEGAÇÃO</span><span class="tiny-symbol">✳</span></div>
-      <div class="side-title">Seu espaço<span class="accent">.</span></div>
-      <p class="side-copy">Um lugar para pensar, criar e decidir com clareza.</p>
-      <button class="nav-current" type="button" id="new-chat"><span class="nav-icon">✧</span><span><strong>Nova conversa</strong><small>Comece do zero</small></span><span class="nav-arrow">↗</span></button>
-      <div class="side-divider"></div>
-      <div class="section-overline"><span>COMECE POR AQUI</span><span>↗</span></div>
-      <div class="prompt-list">
-        <button type="button" class="suggestion" data-prompt="Tenho uma ideia e quero avaliar oportunidades, riscos e próximos passos."><span>01</span><strong>Debater uma ideia</strong><b>↗</b></button>
-        <button type="button" class="suggestion" data-prompt="Ajude-me a organizar minhas prioridades de hoje."><span>02</span><strong>Organizar o dia</strong><b>↗</b></button>
-        <button type="button" class="suggestion" data-prompt="Ajude-me a transformar um objetivo em um plano de ação prático."><span>03</span><strong>Criar um plano</strong><b>↗</b></button>
-      </div>
-      <div class="side-bottom"><span class="corner-icon">⌁</span><p><strong>CONVERSA TEMPORÁRIA</strong><br>O histórico fica somente nesta página e é apagado ao recarregar.</p></div>
-    </aside>
-
-    <section class="center-panel" aria-label="Conversa com JARVIS">
-      <div class="panel-heading"><span><i class="status-dot"></i> SISTEMA DE INTELIGÊNCIA PESSOAL</span><span>JARVIS <b class="dim">/</b> WEB</span></div>
-      <div class="hero" id="hero">
-        <div class="hero-side hero-left"><span>INTERFACE</span><strong>01<span>.</span></strong><small>SESSÃO<br>AUTENTICADA</small><i></i></div>
-        <div class="hero-content"><div class="orb" aria-hidden="true"><div class="orb-ring ring-one"></div><div class="orb-ring ring-two"></div><div class="orb-ring ring-three"></div><div class="orb-core"></div></div><div class="hero-text"><span class="eyebrow-line"><i></i> SEMPRE À DISPOSIÇÃO <i></i></span><h1>Olá, Diretor<span>.</span></h1><p>O que vamos criar hoje?</p></div></div>
-        <div class="hero-side hero-right"><span>ASSISTENTE</span><strong>IA<span>.</span></strong><small>AGUARDANDO<br>MENSAGEM</small><i></i></div>
-      </div>
-      <div class="conversation-header"><div><span class="section-index">02 /</span><strong>CONVERSA ATUAL</strong></div><span class="conversation-hint"><i class="status-dot"></i> CONVERSA DA SESSÃO</span><button type="button" class="mobile-new-chat" id="mobile-new-chat">+ NOVA</button></div>
-      <div id="messages" class="messages" role="log" aria-live="polite" aria-label="Mensagens da conversa">
-        <div class="message assistant"><div class="message-avatar">J</div><div class="message-content"><div class="message-meta"><strong>J.A.R.V.I.S</strong><span>ASSISTENTE</span></div><p>Olá, Diretor. Estou pronto para ajudar. Conte sua ideia, faça uma pergunta ou escolha uma sugestão ao lado.</p></div></div>
-      </div>
-      <form id="chat-form" class="composer">
-        <label class="sr-only" for="prompt">Sua mensagem</label>
-        <textarea id="prompt" placeholder="Escreva ou dite aqui..." rows="1" maxlength="4000" required></textarea>
-        <div class="composer-actions"><button id="dictate" class="icon-button" type="button" title="Ditar e revisar antes de enviar" aria-label="Ditar e revisar">◉</button><button id="talk" class="talk-button" type="button" title="Falar e enviar uma mensagem">🎙 FALAR</button><button id="send" class="send-button" type="submit"><span>ENVIAR</span><b>↗</b></button></div>
-      </form>
-      <button id="continuous-voice" class="continuous-voice" type="button" aria-pressed="false">🎙 INICIAR CONVERSA CONTÍNUA</button>
-      <p id="voice-feedback" class="voice-feedback" role="status">A conversa contínua tenta iniciar ao abrir a página: o navegador escuta e envia cada fala automaticamente, possivelmente a um serviço externo. Use PARAR para desligar.</p>
-      <div class="composer-foot"><span><i class="status-dot"></i> <span id="state">PRONTO PARA CONVERSAR</span></span><span>ENTER PARA ENVIAR <b>·</b> SHIFT + ENTER PARA NOVA LINHA</span></div>
+  <main class="console-main" aria-label="Conversa com JARVIS">
+    <section class="holo-stage" aria-label="Estado do assistente">
+      <div class="stage-guide guide-left" aria-hidden="true"><span>SYS / 01</span><i></i><span>INTERFACE<br>DE CONEXÃO</span></div>
+      <div class="stage-guide guide-right" aria-hidden="true"><span>J.A.R.V.I.S</span><i></i><span>PERSONAL<br>INTELLIGENCE</span></div>
+      <div class="holo-image" aria-hidden="true"></div>
+      <div class="orb" aria-hidden="true"><div class="orb-ring ring-one"></div><div class="orb-ring ring-two"></div><div class="orb-ring ring-three"></div><div class="orb-reticle"></div><div class="orb-core"></div></div>
+      <div class="stage-caption"><span class="stage-kicker"><i></i> INTELIGÊNCIA PESSOAL <i></i></span><h1>Olá, Diretor<span>.</span></h1><p>Como posso ajudar você hoje?</p></div>
     </section>
 
-    <aside class="side-panel right-panel">
-      <div class="section-overline"><span>03 / SISTEMA</span><span class="tiny-symbol">✳</span></div>
-      <div class="side-title">Em sintonia<span class="accent">.</span></div>
-      <p class="side-copy">Tudo o que você precisa para uma conversa mais inteligente.</p>
-      <div class="provider-card" role="status"><span>CONFIGURAÇÃO DE IA</span><p id="provider-status">Verificando configuração...</p><button type="button" id="refresh-status">ATUALIZAR STATUS ↻</button></div>
-      <div class="capability-card"><div class="card-icon">✧</div><div><strong>Conselho de decisão</strong><p>Apresente uma ideia. O Anjo, o Demônio e o Juiz ajudam a avaliar.</p><span>INTEGRADO AO JARVIS <b>↗</b></span></div></div>
-      <div class="capability-card voice-card"><div class="card-icon">◉</div><div><strong>Converse por voz</strong><p>FALAR envia sua fala para transcrição e conversa. Ditar permite revisar antes de enviar.</p><span>O ÁUDIO PODE SER ENVIADO AO PROVEDOR</span></div></div>
-      <label class="voice-label" for="recognition-mode">RECONHECIMENTO DE FALA</label>
-      <select id="recognition-mode"><option value="auto">Automático</option><option value="provider">Provedor de IA (Groq/OpenAI)</option><option value="browser">Navegador</option></select>
-      <div class="side-divider"></div>
-      <div class="section-overline"><span>REPRODUÇÃO</span><span>ÁUDIO</span></div>
-      <label class="toggle-row"><span><strong>Ler respostas em voz alta</strong><small>Usa as vozes do navegador</small></span><input id="speech-toggle" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
-      <label class="voice-label" for="voice-select">VOZ DE REPRODUÇÃO</label>
-      <select id="voice-select" aria-label="Voz de reprodução"><option value="">Padrão do dispositivo</option></select><button id="test-voice" class="test-voice" type="button">▶ Testar saída de voz</button>
-      <div class="side-bottom info-note"><span class="corner-icon">◎</span><p><strong>VERSÃO WEB</strong><br>Não acessa arquivos ou programas do seu computador.</p></div>
-    </aside>
+    <section class="conversation" aria-label="Mensagens">
+      <div class="conversation-top"><div class="conversation-label"><span class="small-diamond">✧</span><span>CONVERSA <b>/</b> <strong>AGORA</strong></span></div><span class="session-note">SESSÃO TEMPORÁRIA</span></div>
+      <div id="messages" class="messages" role="log" aria-live="polite" aria-label="Mensagens da conversa"><div class="message assistant"><div class="message-avatar">J</div><div class="message-content"><div class="message-meta"><strong>J.A.R.V.I.S</strong><span>ASSISTENTE</span></div><p>Olá, Diretor. Estou pronto para ajudar. O que você tem em mente?</p></div></div></div>
+      <form id="chat-form" class="composer">
+        <label class="sr-only" for="prompt">Sua mensagem</label><span class="composer-spark" aria-hidden="true">✧</span><textarea id="prompt" placeholder="Escreva sua mensagem..." rows="1" maxlength="4000" required></textarea><button id="send" class="send-button" type="submit"><span>ENVIAR</span><b aria-hidden="true">↗</b></button>
+      </form>
+      <div class="voice-bar"><div class="voice-indicators"><span id="mic-state" class="mic-state" aria-live="polite"><i></i><span>MICROFONE INATIVO</span></span><span class="voice-separator" aria-hidden="true">/</span><span id="state">PRONTO PARA CONVERSAR</span></div><button id="continuous-voice" class="continuous-voice" type="button" aria-pressed="false">INICIAR CONVERSA CONTÍNUA</button></div>
+      <p id="voice-feedback" class="voice-feedback" role="status">A conversa contínua tenta iniciar ao abrir a página: o navegador escuta e envia cada fala automaticamente, possivelmente a um serviço externo. Use PARAR para desligar.</p>
+    </section>
   </main>
-  <footer class="footer"><span>J.A.R.V.I.S <b>·</b> PERSONAL INTELLIGENCE SYSTEM</span><span>PROJETADO PARA PENSAR COM VOCÊ <b>✳</b></span></footer>
+  <footer class="console-footer"><span><i></i> INTERFACE PESSOAL <b>/</b> WEB</span><span>J.A.R.V.I.S <b>·</b> À SUA DISPOSIÇÃO</span></footer>
 </div>
 </body>
 </html>

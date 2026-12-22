@@ -29,7 +29,10 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const say = text => {recognition.onresult({resultIndex:0, results:[Object.assign([{transcript:text}], {isFinal:true})]}); recognition.onend();};
 (async () => {
   assert.equal(starts, 1, 'continuous listening starts on page load');
+  assert.equal(get('#mic-state span').textContent, 'MICROFONE ATIVO');
   say('Olá'); await wait(20); assert.equal(chats, 1); assert.equal(utterances.length, 1);
+  assert.equal(get('#mic-state span').textContent, 'MICROFONE INATIVO');
+  assert.equal(get('#state').textContent, 'JARVIS ESTÁ FALANDO');
   assert.equal(utterances[0].rate, 1.18);
   assert.equal(utterances[0].text, 'Olá, Diretor! Veja detalhes. 2 vezes 3 = 6. Tudo certo. Trecho de código exibido na tela.');
   await wait(700); assert.equal(starts, 1, 'microphone must not restart during speech');
