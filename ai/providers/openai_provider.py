@@ -134,11 +134,11 @@ class OpenAIProvider:
 
         return "Interrompi a sequência automática após atingir o limite de etapas. Informe o próximo passo para continuar."
 
-    def transcribe(self, wav_audio: bytes) -> str:
+    def transcribe(self, wav_audio: bytes, *, filename: str = "jarvis-utterance.wav") -> str:
         if not wav_audio:
             return ""
         audio_file = BytesIO(wav_audio)
-        audio_file.name = "jarvis-utterance.wav"
+        audio_file.name = filename
         result = self._client.audio.transcriptions.create(
             model=self._transcription_model,
             file=audio_file,

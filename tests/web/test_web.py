@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import io
 import threading
 
 os.environ.setdefault("JARVIS_SESSION_SECRET", "test-only-session-secret-32-chars-long")
@@ -30,6 +31,33 @@ class WebTests(unittest.TestCase):
         self.client.get("/")
         with self.client.session_transaction() as sess:
             return sess["csrf"]
+
+    def test_transcription_security_validation_and_success(self):
+        def upload(headers=None, data=b"audio", content_type="audio/webm"):
+            return self.client.post("/api/transcribe", data={"audio": (io.BytesIO(data), "anything", content_type)}, headers=headers or {})
+        self.assertEqual(upload().status_code, 401)
+        token = self.login()
+        self.assertEqual(upload().status_code, 403)
+        headers = {"X-CSRF-Token": token}
+        self.assertEqual(upload(headers, content_type="text/plain").status_code, 400)
+        self.assertEqual(upload(headers, data=b"").status_code, 400)
+        self.assertEqual(upload(headers, data=b"x" * (2 * 1024 * 1024 + 1)).status_code, 413)
+        engine = Mock(); engine.transcribe_audio.return_value = "Olá Jarvis"
+        with patch.dict(os.environ, {"AI_PROVIDER": "groq", "GROQ_API_KEY": "fake-key"}), patch("web.app.AIEngine", return_value=engine):
+            result = upload(headers)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json["text"], "Olá Jarvis")
+        engine.transcribe_audio.assert_called_once_with(b"audio", filename="fala.webm", raise_errors=True)
+        engine.close.assert_called_once()
+
+    def test_transcription_failure_does_not_expose_exception(self):
+        token = self.login()
+        engine = Mock(); engine.transcribe_audio.side_effect = RuntimeError("secret provider details")
+        with patch.dict(os.environ, {"AI_PROVIDER": "groq", "GROQ_API_KEY": "fake-key"}), patch("web.app.AIEngine", return_value=engine):
+            result = self.client.post("/api/transcribe", data={"audio": (io.BytesIO(b"audio"), "x", "audio/webm")}, headers={"X-CSRF-Token": token})
+        self.assertEqual(result.status_code, 502)
+        self.assertNotIn("secret", result.get_data(as_text=True))
+        engine.close.assert_called_once()
 
     def test_missing_or_short_security_settings_fail_closed(self):
         with self.assertRaises(RuntimeError):

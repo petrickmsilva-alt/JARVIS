@@ -49,8 +49,9 @@
       <form id="chat-form" class="composer">
         <label class="sr-only" for="prompt">Sua mensagem</label>
         <textarea id="prompt" placeholder="Escreva ou dite aqui..." rows="1" maxlength="4000" required></textarea>
-        <div class="composer-actions"><button id="dictate" class="icon-button" type="button" title="Ditar mensagem" aria-label="Ditar mensagem">◉</button><button id="send" class="send-button" type="submit"><span>ENVIAR</span><b>↗</b></button></div>
+        <div class="composer-actions"><button id="dictate" class="icon-button" type="button" title="Ditar e revisar antes de enviar" aria-label="Ditar e revisar">◉</button><button id="talk" class="talk-button" type="button" title="Falar e enviar uma mensagem">🎙 FALAR</button><button id="send" class="send-button" type="submit"><span>ENVIAR</span><b>↗</b></button></div>
       </form>
+      <p id="voice-feedback" class="voice-feedback" role="status">Clique em FALAR para gravar e enviar uma mensagem. A fala pode ser enviada ao provedor do navegador ou de IA. O microfone exige sua permissão.</p>
       <div class="composer-foot"><span><i class="status-dot"></i> <span id="state">PRONTO PARA CONVERSAR</span></span><span>ENTER PARA ENVIAR <b>·</b> SHIFT + ENTER PARA NOVA LINHA</span></div>
     </section>
 
@@ -60,12 +61,14 @@
       <p class="side-copy">Tudo o que você precisa para uma conversa mais inteligente.</p>
       <div class="provider-card" role="status"><span>CONFIGURAÇÃO DE IA</span><p id="provider-status">Verificando configuração...</p><button type="button" id="refresh-status">ATUALIZAR STATUS ↻</button></div>
       <div class="capability-card"><div class="card-icon">✧</div><div><strong>Conselho de decisão</strong><p>Apresente uma ideia. O Anjo, o Demônio e o Juiz ajudam a avaliar.</p><span>INTEGRADO AO JARVIS <b>↗</b></span></div></div>
-      <div class="capability-card voice-card"><div class="card-icon">◉</div><div><strong>Converse por voz</strong><p>Dite sua mensagem e revise antes de enviar. Depende do navegador.</p><span>ENTRADA POR MICROFONE <b>↗</b></span></div></div>
+      <div class="capability-card voice-card"><div class="card-icon">◉</div><div><strong>Converse por voz</strong><p>FALAR envia sua fala para transcrição e conversa. Ditar permite revisar antes de enviar.</p><span>O ÁUDIO PODE SER ENVIADO AO PROVEDOR</span></div></div>
+      <label class="voice-label" for="recognition-mode">RECONHECIMENTO DE FALA</label>
+      <select id="recognition-mode"><option value="auto">Automático</option><option value="provider">Provedor de IA (Groq/OpenAI)</option><option value="browser">Navegador</option></select>
       <div class="side-divider"></div>
       <div class="section-overline"><span>REPRODUÇÃO</span><span>ÁUDIO</span></div>
       <label class="toggle-row"><span><strong>Ler respostas em voz alta</strong><small>Usa as vozes do navegador</small></span><input id="speech-toggle" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
       <label class="voice-label" for="voice-select">VOZ DE REPRODUÇÃO</label>
-      <select id="voice-select" aria-label="Voz de reprodução"><option value="">Padrão do dispositivo</option></select>
+      <select id="voice-select" aria-label="Voz de reprodução"><option value="">Padrão do dispositivo</option></select><button id="test-voice" class="test-voice" type="button">▶ Testar saída de voz</button>
       <div class="side-bottom info-note"><span class="corner-icon">◎</span><p><strong>VERSÃO WEB</strong><br>Não acessa arquivos ou programas do seu computador.</p></div>
     </aside>
   </main>

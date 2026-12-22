@@ -70,7 +70,7 @@ def _web_settings() -> Settings:
 def _configuration_status() -> dict[str, str | bool]:
     settings = _web_settings()
     if settings.ai_enabled:
-        return {"configured": True, "message": "IA configurada; conexão ainda não verificada."}
+        return {"configured": True, "transcription_available": settings.ai_provider in {"groq", "openai"}, "message": "IA configurada; conexão ainda não verificada."}
     requested = os.getenv("AI_PROVIDER", "groq").strip().lower()
     if requested == "groq":
         message = "IA não configurada: adicione GROQ_API_KEY nas variáveis do Render."
@@ -78,7 +78,7 @@ def _configuration_status() -> dict[str, str | bool]:
         message = "IA não configurada: confira OPENAI_API_KEY e a autorização de uso pago."
     else:
         message = "IA desativada ou configuração inválida: confira AI_PROVIDER no Render."
-    return {"configured": False, "message": message}
+    return {"configured": False, "transcription_available": False, "message": message}
 
 
 def create_app(config_override: dict | None = None) -> Flask:
@@ -90,7 +90,7 @@ def create_app(config_override: dict | None = None) -> Flask:
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("JARVIS_INSECURE_LOCAL") != "1",
         PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
-        MAX_CONTENT_LENGTH=80 * 1024,
+        MAX_CONTENT_LENGTH=2 * 1024 * 1024 + 64 * 1024,
     )
     if config_override:
         app.config.update(config_override)
@@ -101,6 +101,7 @@ def create_app(config_override: dict | None = None) -> Flask:
 
     login_limiter = FailureLimiter(10, 10 * 60)
     chat_limiter = FailureLimiter(30, 60)
+    audio_limiter = FailureLimiter(15, 60)
 
     @app.after_request
     def secure_headers(response):
@@ -160,6 +161,8 @@ def create_app(config_override: dict | None = None) -> Flask:
 
     @app.errorhandler(413)
     def request_too_large(_error):
+        if request.path == "/api/transcribe":
+            return jsonify(error="Áudio muito grande. Grave uma fala mais curta.", code="audio_too_large"), 413
         if request.path.startswith("/api/"):
             return jsonify(error="A conversa está longa demais. Inicie uma nova conversa e tente novamente.", code="request_too_large"), 413
         return "Solicitação muito grande.", 413
@@ -179,6 +182,8 @@ def create_app(config_override: dict | None = None) -> Flask:
         check_csrf()
         if not chat_limiter.acquire():
             return jsonify(error="Muitas mensagens em sequência. Aguarde um minuto."), 429
+        if request.content_length is not None and request.content_length > 80 * 1024:
+            return jsonify(error="A conversa está longa demais. Inicie uma nova conversa e tente novamente.", code="request_too_large"), 413
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
             return jsonify(error="Mensagem inválida."), 400
@@ -216,6 +221,40 @@ def create_app(config_override: dict | None = None) -> Flask:
             return jsonify(answer=answer)
         except Exception as exc:
             app.logger.warning("Falha ao processar consulta de IA (%s).", type(exc).__name__)
+            code, message = _provider_error(exc)
+            return jsonify(error=message, code=code), 502
+        finally:
+            if engine:
+                engine.close()
+
+    @app.post("/api/transcribe")
+    def transcribe():
+        if not session.get("authenticated"):
+            return jsonify(error="Sessão encerrada. Entre novamente."), 401
+        check_csrf()
+        if not audio_limiter.acquire():
+            return jsonify(error="Muitos áudios em sequência. Aguarde um minuto."), 429
+        audio_file = request.files.get("audio")
+        formats = {"audio/webm": "fala.webm", "audio/ogg": "fala.ogg", "audio/mp4": "fala.mp4", "audio/wav": "fala.wav", "audio/x-wav": "fala.wav", "audio/mpeg": "fala.mp3"}
+        if audio_file is None or audio_file.mimetype not in formats:
+            return jsonify(error="Formato de áudio não suportado. Tente outro navegador.", code="audio_format"), 400
+        data = audio_file.stream.read(2 * 1024 * 1024 + 1)
+        if not data:
+            return jsonify(error="Nenhum áudio foi gravado. Tente novamente.", code="audio_empty"), 400
+        if len(data) > 2 * 1024 * 1024:
+            return jsonify(error="Áudio muito grande. Grave uma fala mais curta.", code="audio_too_large"), 413
+        engine = None
+        try:
+            settings = _web_settings()
+            if settings.ai_provider not in {"groq", "openai"} or not settings.ai_enabled:
+                return jsonify(error="Transcrição online indisponível. Configure Groq ou OpenAI no Render, ou use o ditado do navegador.", code="transcription_not_configured"), 503
+            engine = AIEngine(settings, logging.getLogger("jarvis.web"))
+            result = engine.transcribe_audio(data, filename=formats[audio_file.mimetype], raise_errors=True)
+            if not result:
+                return jsonify(error="Não foi possível reconhecer a fala. Tente novamente mais perto do microfone.", code="empty_transcription"), 422
+            return jsonify(text=result[:4000])
+        except Exception as exc:
+            app.logger.warning("Falha ao transcrever áudio (%s).", type(exc).__name__)
             code, message = _provider_error(exc)
             return jsonify(error=message, code=code), 502
         finally:

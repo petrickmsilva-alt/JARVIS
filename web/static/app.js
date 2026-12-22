@@ -5,7 +5,17 @@
   const state = $("#state"), orb = $(".orb"), dictate = $("#dictate"), toggle = $("#speech-toggle");
   const voiceSelect = $("#voice-select"), newChat = $("#new-chat"), mobileNewChat = $("#mobile-new-chat"), logout = $("#logout");
   const csrf = document.querySelector('meta[name="csrf-token"]').content;
-  let history = [], busy = false, listening = false, recognition = null;
+  const talk = $("#talk"), feedback = $("#voice-feedback"), mode = $("#recognition-mode"), testVoice = $("#test-voice");
+  let history = [], busy = false, listening = false, recognition = null, recorder = null, stream = null;
+  let voiceAuto = false, voiceText = "", voiceFailed = false, recordingTimer = null, providerAvailable = false, starting = false;
+  function voiceStatus(text, kind = "") { feedback.textContent = text; feedback.className = `voice-feedback ${kind}`; }
+  function releaseStream() { if (stream) stream.getTracks().forEach(track => track.stop()); stream = null; clearTimeout(recordingTimer); }
+  function stopListening(cancel = false) {
+    if (cancel) { voiceFailed = true; voiceAuto = false; }
+    if (recognition && listening && !recorder) { try { cancel ? recognition.abort() : recognition.stop(); } catch (_) {} }
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+    else if (cancel) releaseStream();
+  }
 
   function status(text, mode = "") {
     state.textContent = text;
@@ -21,6 +31,10 @@
     const label = document.createElement("span"); label.textContent = role === "user" ? "VOCÊ" : "ASSISTENTE";
     const text = document.createElement("p"); text.textContent = content;
     meta.append(name, label); body.append(meta, text); box.append(avatar, body); messages.append(box);
+    if (role === "assistant" && "speechSynthesis" in window) {
+      const replay = document.createElement("button"); replay.type = "button"; replay.className = "listen-again"; replay.textContent = "▶ Ouvir resposta";
+      replay.addEventListener("click", () => speak(content, true)); body.append(replay);
+    }
     messages.scrollTop = messages.scrollHeight;
   }
   function resetInputHeight() {
@@ -29,7 +43,7 @@
   }
   function setBusy(value) {
     busy = value; send.disabled = value; newChat.disabled = value; mobileNewChat.disabled = value; input.disabled = value;
-    dictate.disabled = value || !("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
+    dictate.disabled = value; talk.disabled = value;
   }
   function voices() {
     if (!("speechSynthesis" in window)) { toggle.disabled = true; voiceSelect.disabled = true; return; }
@@ -39,14 +53,15 @@
     available.forEach((v) => voiceSelect.add(new Option(v.name, v.voiceURI)));
     if (available.some((v) => v.voiceURI === selected)) voiceSelect.value = selected;
   }
-  function speak(text) {
-    if (!toggle.checked || !("speechSynthesis" in window)) return;
+  function speak(text, force = false) {
+    if ((!force && !toggle.checked) || !("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "pt-BR";
     const voice = window.speechSynthesis.getVoices().find(v => v.voiceURI === voiceSelect.value);
     if (voice) utterance.voice = voice;
-    window.speechSynthesis.speak(utterance);
+    utterance.onerror = () => voiceStatus("Não foi possível reproduzir a voz. Verifique o volume e toque em Ouvir resposta.", "error");
+    try { window.speechSynthesis.speak(utterance); } catch (_) { voiceStatus("Voz indisponível neste navegador. Confira o volume e tente novamente.", "error"); }
   }
   async function post(url, body) {
     const controller = new AbortController();
@@ -64,6 +79,7 @@
       if (!response.ok) throw new Error("Falha na verificação");
       const info = await response.json();
       label.textContent = info.message;
+      providerAvailable = !!info.transcription_available;
     } catch (_) {
       label.textContent = "Não foi possível verificar a configuração do serviço.";
     }
@@ -74,8 +90,8 @@
     event.preventDefault();
     const prompt = input.value.trim();
     if (!prompt || busy) return;
-    if (listening && recognition) {
-      recognition.stop();
+    if (listening || starting) {
+      stopListening();
       status("AGUARDE O DITADO, REVISE E ENVIE NOVAMENTE");
       return;
     }
@@ -111,7 +127,7 @@
   function resetConversation() {
     if (busy) return;
     if (history.length && !window.confirm("Iniciar uma nova conversa? O histórico atual será apagado desta página.")) return;
-    if (listening && recognition) recognition.stop();
+    stopListening(true);
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     history = []; messages.replaceChildren();
     appendMessage("assistant", "Nova conversa iniciada. Como posso ajudar, Diretor?");
@@ -125,26 +141,81 @@
   }));
   logout.addEventListener("click", async () => {
     if (busy) return;
+    stopListening(true);
     try { await post("/api/logout", {}); window.location.assign("/login"); }
     catch (_) { status("NÃO FOI POSSÍVEL SAIR — VERIFIQUE A CONEXÃO"); }
   });
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function finishVoice(text) {
+    listening = false; starting = false; talk.classList.remove("active"); dictate.classList.remove("active");
+    talk.textContent = "🎙 FALAR"; releaseStream(); recorder = null;
+    if (voiceFailed) return;
+    text = (text || "").trim();
+    if (!text) { voiceStatus("Nenhuma fala reconhecida. Verifique o microfone e tente novamente.", "error"); status("NENHUMA FALA RECONHECIDA"); return; }
+    const hadDraft = !!input.value.trim();
+    input.value = [input.value.trim(), text].filter(Boolean).join(" ").slice(0, 4000); resetInputHeight();
+    if (voiceAuto && !hadDraft) { voiceStatus("Fala reconhecida. Enviando mensagem...", "success"); form.requestSubmit(); }
+    else { voiceStatus("Fala reconhecida. Revise e clique em ENVIAR.", "success"); status("DITADO CONCLUÍDO — REVISE E ENVIE"); input.focus(); }
+  }
+  function microphoneError(error) {
+    const name = error && error.name;
+    const msg = name === "NotAllowedError" || name === "SecurityError" ? "Permissão do microfone negada. Libere o microfone nas configurações do navegador e do aparelho." : name === "NotFoundError" ? "Microfone não encontrado. Conecte ou ative um microfone." : "Não foi possível iniciar o microfone. Verifique a permissão, conexão e se outro aplicativo o está usando.";
+    voiceStatus(msg, "error"); status("MICROFONE INDISPONÍVEL");
+  }
+  async function recordProvider() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) throw new Error("unsupported");
+    stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    if (voiceFailed) { releaseStream(); return; }
+    recorder = new MediaRecorder(stream); const chunks = []; const activeRecorder = recorder;
+    activeRecorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    activeRecorder.onerror = () => { voiceFailed = true; releaseStream(); voiceStatus("A gravação falhou. Tente novamente.", "error"); };
+    activeRecorder.onstop = async () => {
+      releaseStream();
+      if (voiceFailed) { finishVoice(""); return; }
+      listening = false; starting = true; status("TRANSCREVENDO ÁUDIO", "thinking");
+      voiceStatus("Enviando áudio para transcrição pelo provedor de IA...");
+      try {
+        const data = new FormData(); data.append("audio", new Blob(chunks, {type: activeRecorder.mimeType || "audio/webm"}), "fala");
+        const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 105000);
+        let response; try { response = await fetch("/api/transcribe", {method: "POST", credentials: "same-origin", headers: {"X-CSRF-Token": csrf}, body: data, signal: controller.signal}); } finally { clearTimeout(timer); }
+        if (response.status === 401) { window.location.assign("/login"); return; }
+        const result = await response.json(); if (!response.ok) throw new Error(result.error || "Falha na transcrição.");
+        finishVoice(result.text);
+      } catch (error) { voiceFailed = true; finishVoice(""); voiceStatus(error.name === "AbortError" ? "A transcrição demorou demais. Tente novamente." : (error.message || "Falha na transcrição."), "error"); status("FALHA NA TRANSCRIÇÃO"); }
+    };
+    activeRecorder.start(); listening = true; starting = false;
+    voiceStatus("Gravando. Toque novamente no botão para parar e enviar o áudio; limite de 30 segundos."); status("OUVINDO — FALE SUA MENSAGEM", "listening");
+    recordingTimer = setTimeout(() => { if (activeRecorder.state === "recording") activeRecorder.stop(); }, 30000);
+  }
   if (Recognition) {
     recognition = new Recognition(); recognition.lang = "pt-BR"; recognition.interimResults = false; recognition.continuous = false;
-    dictate.addEventListener("click", () => {
-      if (busy) return;
-      if (listening) { recognition.stop(); return; }
-      try { recognition.start(); } catch (_) { status("NÃO FOI POSSÍVEL INICIAR O MICROFONE"); }
-    });
-    recognition.onstart = () => { listening = true; dictate.classList.add("active"); dictate.setAttribute("aria-label", "Parar ditado"); status("OUVINDO — FALE SUA MENSAGEM", "listening"); };
-    recognition.onresult = (event) => {
-      const text = Array.from(event.results).slice(event.resultIndex).filter(result => result.isFinal).map(result => result[0].transcript).join(" ").trim();
-      if (text) { input.value = [input.value.trim(), text].filter(Boolean).join(" ").slice(0, 4000); resetInputHeight(); input.focus(); }
-      status("DITADO CONCLUÍDO — REVISE ANTES DE ENVIAR");
-    };
-    recognition.onerror = () => status("MICROFONE INDISPONÍVEL — VERIFIQUE A PERMISSÃO");
-    recognition.onend = () => { listening = false; dictate.classList.remove("active"); dictate.setAttribute("aria-label", "Ditar mensagem"); if (state.textContent.startsWith("OUVINDO")) status("DITADO ENCERRADO"); };
-  } else { dictate.disabled = true; dictate.title = "Ditado não suportado neste navegador"; }
+    recognition.onstart = () => { listening = true; starting = false; status("OUVINDO — FALE SUA MENSAGEM", "listening"); voiceStatus("Ouvindo pelo navegador. Fale sua mensagem."); };
+    recognition.onresult = e => { voiceText += Array.from(e.results).slice(e.resultIndex).filter(r => r.isFinal).map(r => r[0].transcript).join(" "); };
+    recognition.onerror = e => { voiceFailed = true; voiceStatus(e.error === "not-allowed" || e.error === "service-not-allowed" ? "Permissão de microfone negada ou serviço de voz bloqueado. Confira as permissões ou use o provedor de IA." : `Reconhecimento do navegador falhou (${e.error || "erro"}). Tente o provedor de IA.`, "error"); status("FALHA NO RECONHECIMENTO"); };
+    recognition.onend = () => finishVoice(voiceText);
+  }
+  async function startVoice(auto) {
+    if (busy) return;
+    if (listening) { stopListening(); return; }
+    if (starting) return;
+    voiceAuto = auto; voiceText = ""; voiceFailed = false; starting = true;
+    if (auto) toggle.checked = true;
+    talk.classList.toggle("active", auto); dictate.classList.toggle("active", !auto); talk.textContent = auto ? "■ PARAR" : "🎙 FALAR";
+    const useProvider = mode.value === "provider" || (mode.value === "auto" && !Recognition && providerAvailable);
+    try {
+      if (useProvider) await recordProvider();
+      else if (Recognition) recognition.start();
+      else throw new Error("unsupported");
+    } catch (error) {
+      voiceFailed = true; finishVoice("");
+      if (error.message === "unsupported") voiceStatus("Reconhecimento indisponível neste navegador. Use Chrome ou Edge, ou configure transcrição no provedor de IA.", "error");
+      else microphoneError(error);
+    }
+  }
+  talk.addEventListener("click", () => startVoice(true));
+  dictate.addEventListener("click", () => startVoice(false));
+  testVoice.addEventListener("click", () => { if (!("speechSynthesis" in window)) { voiceStatus("Este navegador não oferece reprodução de voz.", "error"); return; } voiceStatus("Testando saída de voz. Confira o volume do aparelho."); speak("Olá, Diretor. O sistema de voz está funcionando.", true); });
+  window.addEventListener("pagehide", () => { stopListening(true); releaseStream(); });
   if ("speechSynthesis" in window) { voices(); window.speechSynthesis.addEventListener("voiceschanged", voices); }
   else { toggle.disabled = true; voiceSelect.disabled = true; }
   toggle.addEventListener("change", () => { if (!toggle.checked && "speechSynthesis" in window) window.speechSynthesis.cancel(); });

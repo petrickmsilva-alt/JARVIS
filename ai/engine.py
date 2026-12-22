@@ -134,14 +134,16 @@ class AIEngine:
             self.logger.warning("Falha no agente com ferramentas (%s).", type(exc).__name__)
             return None
 
-    def transcribe_audio(self, wav_audio: bytes) -> str | None:
+    def transcribe_audio(self, wav_audio: bytes, *, filename: str | None = None, raise_errors: bool = False) -> str | None:
         if not self.provider or not hasattr(self.provider, "transcribe"):
             return None
         try:
-            result = self.provider.transcribe(wav_audio)
+            result = self.provider.transcribe(wav_audio, filename=filename) if filename else self.provider.transcribe(wav_audio)
             return result if isinstance(result, str) and result.strip() else None
         except Exception as exc:
             self.logger.warning("Falha na transcrição em nuvem (%s).", type(exc).__name__)
+            if raise_errors:
+                raise
             return None
 
     def close(self) -> None:
