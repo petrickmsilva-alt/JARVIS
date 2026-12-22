@@ -22,8 +22,17 @@
           <div class="settings-heading"><div><span>PAINEL DE CONTROLE</span><h2>Configurações<span>.</span></h2></div><span aria-hidden="true">✳</span></div>
           <div class="settings-section provider-card" role="status"><span>CONFIGURAÇÃO DE IA</span><p id="provider-status">Verificando configuração...</p><button type="button" id="refresh-status">ATUALIZAR STATUS ↻</button></div>
           <div class="settings-section"><span class="settings-label">ENTRADA DE VOZ</span><label class="voice-label" for="recognition-mode">Reconhecimento de fala</label><select id="recognition-mode"><option value="auto">Automático</option><option value="provider">Provedor de IA (Groq/OpenAI)</option><option value="browser">Navegador</option></select><p class="settings-hint">Na conversa contínua, o reconhecimento é feito pelo navegador. O áudio pode ser enviado a um serviço externo.</p><div class="alternate-voice"><button id="dictate" class="icon-button" type="button" title="Ditar e revisar antes de enviar" aria-label="Ditar e revisar">◉ DITAR</button><button id="talk" class="talk-button" type="button" title="Falar e enviar uma mensagem">🎙 FALAR</button></div></div>
-          <div class="settings-section"><span class="settings-label">SAÍDA DE VOZ</span><label class="toggle-row"><span><strong>Ler respostas em voz alta</strong><small>Usa as vozes do navegador</small></span><input id="speech-toggle" type="checkbox"><span class="switch" aria-hidden="true"></span></label><label class="voice-label" for="voice-select">Voz de reprodução</label><select id="voice-select" aria-label="Voz de reprodução"><option value="">Padrão do dispositivo</option></select><button id="test-voice" class="test-voice" type="button">▶ Testar voz</button></div>
-          <p class="settings-hint">A conversa fica apenas nesta página. A versão web não acessa arquivos nem programas do computador.</p>
+          <div class="settings-section"><span class="settings-label">SAÍDA DE VOZ</span><label class="toggle-row"><span><strong>Ler respostas em voz alta</strong><small>Usa as vozes do navegador</small></span><input id="speech-toggle" type="checkbox"><span class="switch" aria-hidden="true"></span></label><label class="voice-label" for="voice-select">Voz de reprodução</label><select id="voice-select" aria-label="Voz de reprodução"><option value="">Padrão do dispositivo</option></select><label class="voice-label" for="voice-rate">Velocidade <output id="voice-rate-value">1,18×</output></label><input id="voice-rate" type="range" min="0.9" max="1.4" step="0.02" value="1.18"><button id="test-voice" class="test-voice" type="button">▶ Ouvir amostra da voz</button></div>
+          <div class="settings-section"><span class="settings-label">MEMÓRIA E HISTÓRICO OPCIONAIS</span>
+            <p class="settings-hint">Desativados por padrão. Dados ficam neste navegador, sem criptografia, inclusive após sair. Outras pessoas com acesso ao perfil podem lê-los. Não salve dados sensíveis.</p>
+            <label class="toggle-row"><span><strong>Guardar conversa atual</strong><small>Até 20 mensagens neste navegador</small></span><input id="save-history" type="checkbox"><span class="switch" aria-hidden="true"></span></label>
+            <button id="clear-history" class="settings-action" type="button">Apagar conversa salva e atual</button>
+            <label class="voice-label" for="memory-text">Preferências que JARVIS deve lembrar</label>
+            <textarea id="memory-text" rows="3" maxlength="1500" placeholder="Ex.: Prefiro respostas objetivas."></textarea>
+            <p class="settings-hint">Ao salvar, estas preferências serão enviadas ao provedor de IA a cada conversa. Não são compartilhadas com o aplicativo Windows.</p>
+            <div class="memory-actions"><button id="save-memory" class="settings-action" type="button">Salvar preferências</button><button id="clear-memory" class="settings-action" type="button">Apagar preferências</button></div><p id="storage-feedback" class="settings-hint" role="status"></p>
+          </div>
+          <p class="settings-hint">A versão web não acessa arquivos nem programas do computador.</p>
           <button type="button" id="mobile-new-chat" class="settings-action">＋ Nova conversa</button>
           <button id="logout" class="settings-action" type="button">↗ Sair da sessão</button>
         </div>
@@ -36,17 +45,17 @@
       <div class="stage-guide guide-left" aria-hidden="true"><span>SYS / 01</span><i></i><span>INTERFACE<br>DE CONEXÃO</span></div>
       <div class="stage-guide guide-right" aria-hidden="true"><span>J.A.R.V.I.S</span><i></i><span>PERSONAL<br>INTELLIGENCE</span></div>
       <div class="holo-image" aria-hidden="true"></div>
-      <div class="orb" aria-hidden="true"><div class="orb-ring ring-one"></div><div class="orb-ring ring-two"></div><div class="orb-ring ring-three"></div><div class="orb-reticle"></div><div class="orb-core"></div></div>
+      <div class="orb" aria-hidden="true"><div class="orb-ring ring-one"></div><div class="orb-ring ring-two"></div><div class="orb-ring ring-three"></div><div class="orb-reticle"></div><div class="orb-depth"></div><div class="orbit orbit-a"><i></i></div><div class="orbit orbit-b"><i></i></div><div class="orbit orbit-c"><i></i></div><div class="orb-core"></div></div>
       <div class="stage-caption"><span class="stage-kicker"><i></i> INTELIGÊNCIA PESSOAL <i></i></span><h1>Olá, Diretor<span>.</span></h1><p>Como posso ajudar você hoje?</p></div>
     </section>
 
     <section class="conversation" aria-label="Mensagens">
-      <div class="conversation-top"><div class="conversation-label"><span class="small-diamond">✧</span><span>CONVERSA <b>/</b> <strong>AGORA</strong></span></div><span class="session-note">SESSÃO TEMPORÁRIA</span></div>
+      <div class="conversation-top"><div class="conversation-label"><span class="small-diamond">✧</span><span>CONVERSA <b>/</b> <strong>AGORA</strong></span></div><span id="session-note" class="session-note">SESSÃO TEMPORÁRIA</span></div>
       <div id="messages" class="messages" role="log" aria-live="polite" aria-label="Mensagens da conversa"><div class="message assistant"><div class="message-avatar">J</div><div class="message-content"><div class="message-meta"><strong>J.A.R.V.I.S</strong><span>ASSISTENTE</span></div><p>Olá, Diretor. Estou pronto para ajudar. O que você tem em mente?</p></div></div></div>
       <form id="chat-form" class="composer">
         <label class="sr-only" for="prompt">Sua mensagem</label><span class="composer-spark" aria-hidden="true">✧</span><textarea id="prompt" placeholder="Escreva sua mensagem..." rows="1" maxlength="4000" required></textarea><button id="send" class="send-button" type="submit"><span>ENVIAR</span><b aria-hidden="true">↗</b></button>
       </form>
-      <div class="voice-bar"><div class="voice-indicators"><span id="mic-state" class="mic-state" aria-live="polite"><i></i><span>MICROFONE INATIVO</span></span><span class="voice-separator" aria-hidden="true">/</span><span id="state">PRONTO PARA CONVERSAR</span></div><button id="continuous-voice" class="continuous-voice" type="button" aria-pressed="false">INICIAR CONVERSA CONTÍNUA</button></div>
+      <div class="voice-bar"><div class="voice-indicators"><span id="mic-state" class="mic-state" aria-live="polite"><i></i><span>MICROFONE INATIVO</span></span><span class="voice-separator" aria-hidden="true">/</span><span id="state">PRONTO PARA CONVERSAR</span></div><button id="interrupt-voice" class="interrupt-voice" type="button" hidden>■ INTERROMPER FALA</button><button id="continuous-voice" class="continuous-voice" type="button" aria-pressed="false">INICIAR CONVERSA CONTÍNUA</button></div>
       <p id="voice-feedback" class="voice-feedback" role="status">A conversa contínua tenta iniciar ao abrir a página: o navegador escuta e envia cada fala automaticamente, possivelmente a um serviço externo. Use PARAR para desligar.</p>
     </section>
   </main>

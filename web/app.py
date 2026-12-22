@@ -209,7 +209,8 @@ def create_app(config_override: dict | None = None) -> Flask:
             settings = replace(settings, ai_system_prompt=(
                 "Você é JARVIS, assistente pessoal acessado por um site. Responda em português brasileiro. "
                 "Nesta versão web você não tem acesso ao computador do usuário, arquivos, navegador ou ferramentas, "
-                "e não pode executar ações. Não diga que executou ações. Seja claro, educado e objetivo. "
+                "e não pode executar ações. Não diga que executou ações. Seja claro, educado e objetivo em perguntas simples; "
+                "detalhe quando o usuário pedir ou quando a complexidade exigir. "
                 "Se faltar informação para uma decisão, identifique hipóteses e pergunte."
             ))
             engine = AIEngine(settings, logging.getLogger("jarvis.web"))

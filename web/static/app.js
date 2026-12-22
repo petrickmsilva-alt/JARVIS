@@ -6,7 +6,19 @@
   const voiceSelect = $("#voice-select"), newChat = $("#new-chat"), mobileNewChat = $("#mobile-new-chat"), logout = $("#logout");
   const csrf = document.querySelector('meta[name="csrf-token"]').content;
   const talk = $("#talk"), feedback = $("#voice-feedback"), mode = $("#recognition-mode"), testVoice = $("#test-voice");
-  const continuousButton = $("#continuous-voice");
+  const continuousButton = $("#continuous-voice"), interrupt = $("#interrupt-voice");
+  const rate = $("#voice-rate"), rateValue = $("#voice-rate-value");
+  const saveHistory = $("#save-history"), memoryText = $("#memory-text"), storageFeedback = $("#storage-feedback"), sessionNote = $("#session-note");
+  const STORAGE = {enabled: "jarvis.web.history.enabled", history: "jarvis.web.history.v1", memory: "jarvis.web.preferences.v1", voice: "jarvis.web.voice.v1", rate: "jarvis.web.rate.v1"};
+  let savedMemory = "", storedVoice = "";
+  function storageGet(key) { try { return window.localStorage.getItem(key); } catch (_) { return null; } }
+  function storageSet(key, value) { try { window.localStorage.setItem(key, value); return true; } catch (_) { return false; } }
+  function storageRemove(key) { try { window.localStorage.removeItem(key); return true; } catch (_) { return false; } }
+  function storageMessage(message) { storageFeedback.textContent = message; }
+  function storeHistory() {
+    if (!saveHistory.checked) return;
+    if (!storageSet(STORAGE.history, JSON.stringify(history.slice(-20)))) storageMessage("Não foi possível salvar a conversa neste navegador.");
+  }
   const micState = $("#mic-state"), micLabel = $("#mic-state span");
   function showMicrophone(active) {
     micState.classList.toggle("active", active);
@@ -55,7 +67,7 @@
   }
   function voices() {
     if (!("speechSynthesis" in window)) { toggle.disabled = true; voiceSelect.disabled = true; return; }
-    const selected = voiceSelect.value;
+    const selected = voiceSelect.value || storedVoice;
     const available = window.speechSynthesis.getVoices().filter(v => /^pt(-|_)BR/i.test(v.lang));
     voiceSelect.replaceChildren(new Option("Padrão do dispositivo", ""));
     available.forEach((v) => voiceSelect.add(new Option(v.name, v.voiceURI)));
@@ -78,6 +90,13 @@
   }
   function speak(text, force = false) {
     if ((!force && !toggle.checked) || !("speechSynthesis" in window)) return false;
+    // Nunca reproduzir uma amostra sobre uma gravação: isso poderia transcrever a própria voz.
+    if (listening || starting) {
+      if (continuous && recognition && !recorder) {
+        voiceFailed = true;
+        try { recognition.abort(); } catch (_) { voiceFailed = false; voiceStatus("Pare a escuta antes de testar a voz.", "error"); return false; }
+      } else { voiceStatus("Encerre a gravação antes de reproduzir a voz.", "error"); return false; }
+    }
     const generation = ++speechGeneration; speaking = true;
     window.speechSynthesis.cancel();
     const cleaned = speechText(text);
@@ -85,18 +104,21 @@
     status("JARVIS ESTÁ FALANDO", "speaking");
     const utterance = new SpeechSynthesisUtterance(cleaned);
     utterance.lang = "pt-BR";
-    utterance.rate = 1.18;
+    utterance.rate = Math.max(0.9, Math.min(1.4, Number(rate.value) || 1.18));
+    interrupt.hidden = false;
     const voice = window.speechSynthesis.getVoices().find(v => v.voiceURI === voiceSelect.value);
     if (voice) utterance.voice = voice;
     const finished = (failed = false) => {
       if (generation !== speechGeneration) return;
-      speaking = false;
+      speaking = false; interrupt.hidden = true;
       if (!busy) status(continuous ? "AGUARDANDO SUA FALA" : "PRONTO PARA CONVERSAR");
       if (failed) voiceStatus("Não foi possível reproduzir a voz. Verifique o volume e toque em Ouvir resposta.", "error");
       scheduleContinuous();
     };
-    utterance.onend = () => finished();
-    utterance.onerror = () => finished(true);
+    let boundaryTimer;
+    utterance.onboundary = () => { orb.classList.add("boundary"); clearTimeout(boundaryTimer); boundaryTimer = setTimeout(() => orb.classList.remove("boundary"), 160); };
+    utterance.onend = () => { clearTimeout(boundaryTimer); orb.classList.remove("boundary"); finished(); };
+    utterance.onerror = () => { clearTimeout(boundaryTimer); orb.classList.remove("boundary"); finished(true); };
     try { window.speechSynthesis.speak(utterance); return true; }
     catch (_) { finished(true); return false; }
   }
@@ -132,9 +154,10 @@
       status("AGUARDE O DITADO, REVISE E ENVIE NOVAMENTE");
       return;
     }
-    const past = history.slice(-20).map(item => ({role: item.role, content: Array.from(item.content).slice(0, 6000).join("")}));
+    const past = history.slice(savedMemory ? -19 : -20).map(item => ({role: item.role, content: Array.from(item.content).slice(0, 6000).join("")}));
+    if (savedMemory) past.unshift({role: "user", content: `Preferências pessoais fornecidas pelo usuário para esta conversa: ${savedMemory}`});
     // Evita exceder o limite de corpo do servidor com texto UTF-8 extenso.
-    while (past.length && new Blob([JSON.stringify({ message: prompt, history: past })]).size > 60000) past.shift();
+    while (past.length > (savedMemory ? 1 : 0) && new Blob([JSON.stringify({ message: prompt, history: past })]).size > 60000) past.splice(savedMemory ? 1 : 0, 1);
     appendMessage("user", prompt); input.value = ""; resetInputHeight();
     setBusy(true); status("PROCESSANDO SUA MENSAGEM", "thinking");
     try {
@@ -147,7 +170,7 @@
       if (!response.ok) throw new Error(data.error || "Não foi possível obter uma resposta.");
       appendMessage("assistant", data.answer);
       history.push({role: "user", content: prompt}, {role: "assistant", content: data.answer});
-      history = history.slice(-20);
+      history = history.slice(-20); storeHistory();
       status("RESPOSTA CONCLUÍDA");
       try { speak(data.answer); } catch (_) { status("RESPOSTA RECEBIDA — VOZ INDISPONÍVEL"); }
     } catch (error) {
@@ -166,8 +189,8 @@
     if (busy) return;
     if (history.length && !window.confirm("Iniciar uma nova conversa? O histórico atual será apagado desta página.")) return;
     stopContinuous(); stopListening(true);
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-    history = []; messages.replaceChildren();
+    if ("speechSynthesis" in window) { ++speechGeneration; speaking = false; interrupt.hidden = true; window.speechSynthesis.cancel(); }
+    history = []; storeHistory(); messages.replaceChildren();
     appendMessage("assistant", "Nova conversa iniciada. Como posso ajudar, Diretor?");
     input.value = ""; resetInputHeight(); status("PRONTO PARA CONVERSAR"); input.focus();
   }
@@ -294,13 +317,69 @@
   }
   talk.addEventListener("click", () => startVoice(true));
   dictate.addEventListener("click", () => startVoice(false));
+  interrupt.addEventListener("click", () => {
+    if (!speaking) return;
+    ++speechGeneration; speaking = false; interrupt.hidden = true; orb.classList.remove("boundary");
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    status(continuous ? "AGUARDANDO SUA FALA" : "FALA INTERROMPIDA");
+    voiceStatus(continuous ? "Fala interrompida. Pode falar novamente." : "Fala interrompida.");
+    scheduleContinuous();
+  });
+  voiceSelect.addEventListener("change", () => { storedVoice = voiceSelect.value; storageSet(STORAGE.voice, storedVoice); });
+  rate.addEventListener("input", () => { rateValue.textContent = `${Number(rate.value).toFixed(2).replace(".", ",")}×`; storageSet(STORAGE.rate, rate.value); });
+  saveHistory.addEventListener("change", () => {
+    if (saveHistory.checked) {
+      if (!storageSet(STORAGE.enabled, "yes")) { saveHistory.checked = false; storageMessage("O armazenamento do navegador está indisponível."); return; }
+      storeHistory(); sessionNote.textContent = "SALVA NESTE NAVEGADOR"; storageMessage("Conversa atual será salva neste navegador.");
+    } else {
+      const removed = storageRemove(STORAGE.enabled) && storageRemove(STORAGE.history);
+      sessionNote.textContent = "SESSÃO TEMPORÁRIA";
+      storageMessage(removed ? "Cópia salva apagada; a conversa atual continua nesta aba." : "Não foi possível apagar a cópia salva. Verifique os dados do navegador.");
+    }
+  });
+  $("#clear-history").addEventListener("click", () => {
+    if (busy) { storageMessage("Aguarde a resposta antes de apagar a conversa."); return; }
+    if (!window.confirm("Apagar a conversa atual e a cópia salva neste navegador?")) return;
+    stopContinuous(); stopListening(true);
+    if ("speechSynthesis" in window) { ++speechGeneration; speaking = false; interrupt.hidden = true; window.speechSynthesis.cancel(); }
+    history = []; messages.replaceChildren(); appendMessage("assistant", "Conversa apagada. Como posso ajudar, Diretor?");
+    input.value = ""; resetInputHeight(); status("PRONTO PARA CONVERSAR");
+    storageMessage(storageRemove(STORAGE.history) ? "Conversa atual e cópia salva apagadas." : "Conversa atual apagada, mas não foi possível apagar a cópia salva.");
+  });
+  $("#save-memory").addEventListener("click", () => {
+    const value = memoryText.value.trim().slice(0, 1500);
+    if (!value) { storageMessage("Escreva uma preferência ou use Apagar preferências."); return; }
+    if (storageSet(STORAGE.memory, value)) { savedMemory = value; storageMessage("Preferências salvas. Elas serão enviadas ao provedor em cada mensagem."); }
+    else storageMessage("Não foi possível salvar as preferências neste navegador.");
+  });
+  $("#clear-memory").addEventListener("click", () => {
+    if (storageRemove(STORAGE.memory)) { savedMemory = ""; memoryText.value = ""; storageMessage("Preferências apagadas neste navegador."); }
+    else storageMessage("Não foi possível apagar as preferências. Verifique os dados do navegador.");
+  });
   testVoice.addEventListener("click", () => { if (!("speechSynthesis" in window)) { voiceStatus("Este navegador não oferece reprodução de voz.", "error"); return; } voiceStatus("Testando saída de voz. Confira o volume do aparelho."); speak("Olá, Diretor. O sistema de voz está funcionando.", true); });
-  window.addEventListener("pagehide", () => { stopContinuous(); stopListening(true); releaseStream(); });
+  window.addEventListener("pagehide", () => {
+    stopContinuous(); stopListening(true); releaseStream();
+    if ("speechSynthesis" in window) { ++speechGeneration; speaking = false; interrupt.hidden = true; window.speechSynthesis.cancel(); }
+  });
   if ("speechSynthesis" in window) { voices(); window.speechSynthesis.addEventListener("voiceschanged", voices); }
   else { toggle.disabled = true; voiceSelect.disabled = true; }
-  toggle.addEventListener("change", () => { if (!toggle.checked && "speechSynthesis" in window) { ++speechGeneration; speaking = false; window.speechSynthesis.cancel(); scheduleContinuous(); } });
+  toggle.addEventListener("change", () => { if (!toggle.checked && "speechSynthesis" in window) { ++speechGeneration; speaking = false; interrupt.hidden = true; window.speechSynthesis.cancel(); scheduleContinuous(); } });
   function tick() { $("#clock").textContent = new Intl.DateTimeFormat("pt-BR", {hour: "2-digit", minute: "2-digit", second: "2-digit"}).format(new Date()); }
   tick(); setInterval(tick, 1000);
+  storedVoice = storageGet(STORAGE.voice) || ""; voices();
+  const savedRate = Number(storageGet(STORAGE.rate));
+  if (savedRate >= 0.9 && savedRate <= 1.4) rate.value = String(savedRate);
+  rateValue.textContent = `${(Number(rate.value) || 1.18).toFixed(2).replace(".", ",")}×`;
+  savedMemory = (storageGet(STORAGE.memory) || "").slice(0, 1500); memoryText.value = savedMemory;
+  saveHistory.checked = storageGet(STORAGE.enabled) === "yes";
+  if (saveHistory.checked) {
+    sessionNote.textContent = "SALVA NESTE NAVEGADOR";
+    try {
+      const saved = JSON.parse(storageGet(STORAGE.history) || "[]");
+      if (Array.isArray(saved)) history = saved.filter(item => item && ["user", "assistant"].includes(item.role) && typeof item.content === "string" && item.content.trim() && item.content.length <= 6000).slice(-20);
+      if (history.length) { messages.replaceChildren(); history.forEach(item => appendMessage(item.role, item.content)); }
+    } catch (_) { storageMessage("Não foi possível restaurar a conversa salva."); }
+  }
   // O usuário solicitou início automático; o navegador pode exigir permissão ou clique.
   startContinuous();
 })();
