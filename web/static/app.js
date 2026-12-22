@@ -55,12 +55,30 @@
     available.forEach((v) => voiceSelect.add(new Option(v.name, v.voiceURI)));
     if (available.some((v) => v.voiceURI === selected)) voiceSelect.value = selected;
   }
+  // Somente a versão falada é simplificada; a resposta na conversa permanece intacta.
+  function speechText(text) {
+    return String(text)
+      .replace(/```[\s\S]*?```/g, " Trecho de código exibido na tela. ")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/https?:\/\/[^\s]+/g, " link disponível na tela ")
+      .replace(/(^|\n)\s{0,3}#{1,6}\s*/g, "$1")
+      .replace(/(^|\n)\s*(?:[-+*]\s+|\d+[.)]\s+)/g, "$1")
+      .replace(/(\d)\s*\*\s*(?=\d)/g, "$1 vezes ")
+      .replace(/[*_~#>|\\]/g, "")
+      .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "")
+      .replace(/\s+/g, " ").trim();
+  }
   function speak(text, force = false) {
     if ((!force && !toggle.checked) || !("speechSynthesis" in window)) return false;
     const generation = ++speechGeneration; speaking = true;
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
+    const cleaned = speechText(text);
+    if (!cleaned) { speaking = false; scheduleContinuous(); return false; }
+    const utterance = new SpeechSynthesisUtterance(cleaned);
     utterance.lang = "pt-BR";
+    utterance.rate = 1.18;
     const voice = window.speechSynthesis.getVoices().find(v => v.voiceURI === voiceSelect.value);
     if (voice) utterance.voice = voice;
     const finished = (failed = false) => {
@@ -179,8 +197,7 @@
       catch (_) { starting = false; stopContinuous("Não foi possível reiniciar a escuta. Confira o microfone e tente novamente."); }
     }, 600);
   }
-  continuousButton.addEventListener("click", () => {
-    if (continuous) { stopContinuous(); return; }
+  function startContinuous() {
     if (busy || listening || starting) { voiceStatus("Encerre a gravação atual antes de iniciar a conversa contínua.", "error"); return; }
     if (!Recognition) { voiceStatus("Conversa contínua indisponível neste navegador. Tente Chrome no computador; o modo provedor é apenas por gravação.", "error"); return; }
     if (input.value.trim()) { voiceStatus("Envie ou apague o texto do campo antes de iniciar a conversa contínua.", "error"); return; }
@@ -189,7 +206,10 @@
     voiceStatus("Conversa contínua ativada. O navegador usará o microfone e poderá enviar áudio ao serviço de reconhecimento.");
     // Inicia dentro do clique para respeitar políticas de permissão dos navegadores.
     voiceAuto = true; voiceText = ""; voiceFailed = false; starting = true;
-    try { recognition.start(); } catch (_) { starting = false; stopContinuous("Não foi possível iniciar a escuta. Confira o microfone e tente novamente."); }
+    try { recognition.start(); } catch (_) { starting = false; stopContinuous("A inicialização automática foi bloqueada. Clique em INICIAR CONVERSA CONTÍNUA e permita o microfone."); }
+  }
+  continuousButton.addEventListener("click", () => {
+    if (continuous) stopContinuous(); else startContinuous();
   });
   function finishVoice(text) {
     listening = false; starting = false; talk.classList.remove("active"); dictate.classList.remove("active");
@@ -243,7 +263,7 @@
     recognition = new Recognition(); recognition.lang = "pt-BR"; recognition.interimResults = false; recognition.continuous = false;
     recognition.onstart = () => { if (voiceFailed) { try { recognition.abort(); } catch (_) {} return; } listening = true; starting = false; listeningSince = Date.now(); status("OUVINDO — FALE SUA MENSAGEM", "listening"); voiceStatus(continuous ? "Conversa contínua ativa: estou ouvindo. Use PARAR para desligar." : "Ouvindo pelo navegador. Fale sua mensagem."); };
     recognition.onresult = e => { voiceText += Array.from(e.results).slice(e.resultIndex).filter(r => r.isFinal).map(r => r[0].transcript).join(" "); };
-    recognition.onerror = e => { if (voiceFailed) return; if (continuous && e.error === "no-speech") return; if (continuous) stopContinuous(); voiceFailed = true; voiceStatus(e.error === "not-allowed" || e.error === "service-not-allowed" ? "Permissão de microfone negada ou serviço de voz bloqueado. Confira as permissões ou use o provedor de IA." : `Reconhecimento do navegador falhou (${e.error || "erro"}). Tente o provedor de IA.`, "error"); status("FALHA NO RECONHECIMENTO"); };
+    recognition.onerror = e => { if (voiceFailed) return; if (continuous && e.error === "no-speech") return; if (continuous) stopContinuous(); voiceFailed = true; voiceStatus(e.error === "not-allowed" || e.error === "service-not-allowed" ? "Microfone ou início automático bloqueado. Permita o microfone e clique em INICIAR CONVERSA CONTÍNUA. Se persistir, verifique as permissões do navegador." : `Reconhecimento do navegador falhou (${e.error || "erro"}). Tente o provedor de IA.`, "error"); status("FALHA NO RECONHECIMENTO"); };
     recognition.onend = () => finishVoice(voiceText);
   }
   async function startVoice(auto) {
@@ -273,4 +293,6 @@
   toggle.addEventListener("change", () => { if (!toggle.checked && "speechSynthesis" in window) { ++speechGeneration; speaking = false; window.speechSynthesis.cancel(); scheduleContinuous(); } });
   function tick() { $("#clock").textContent = new Intl.DateTimeFormat("pt-BR", {hour: "2-digit", minute: "2-digit", second: "2-digit"}).format(new Date()); }
   tick(); setInterval(tick, 1000);
+  // O usuário solicitou início automático; o navegador pode exigir permissão ou clique.
+  startContinuous();
 })();
